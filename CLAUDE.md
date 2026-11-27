@@ -1,75 +1,92 @@
-# ThinkFlow AI — 개발 가이드
+# ThinkFlow — 개발 가이드
 
-이 문서는 `prd.md`(상위 디렉터리)의 요구사항을 기반으로, 이 코드베이스에서 작업할 때 지켜야 할 규칙을 정리한 것이다. 상세 규칙은 [.claude/rules/](.claude/rules/) 디렉터리를 참고한다 (추후 하네스 구축 시 이 디렉터리를 기준으로 자동 로드/검증한다).
+이 문서는 `../PRD.md`(2026.11.23 개정안)의 요구사항을 기반으로, 이 코드베이스에서 작업할 때 지켜야 할 규칙을 정리한 것이다. 상세 규칙은 [.claude/rules/](.claude/rules/) 디렉터리를 참고한다.
+
+> **진행 상태**: 이전 방향(Supabase + Cloudflare Workers AI 기반 "AI 시스템 설계 코파일럿") 코드는 전부 제거하고, 이 CLAUDE.md가 설명하는 로컬 우선 방향으로 `src/`를 다시 구축했다. 로드맵 1단계(설계 MVP)까지 구현되어 있다 — 프로젝트 생성/목록, 다이어그램 캔버스, 기능 카드 CRUD, Todo, 카드 간 연결이 로컬 JSON 파일에 저장된다. 2단계(AI 연결) 이후인 Claude Code CLI 호출, MCP 도구, RAG는 아직 없다. 이전 방향의 문서는 `.claude/rules/legacy/`(로컬 전용, git 미추적)와 `../legacy/`(PRD.legacy.md, API.legacy.md, HARNESS_GUIDE.legacy.md, CLAUDE.legacy.md)에 참고용으로 보관되어 있다.
 
 ## 제품 한 줄 정의
 
-ThinkFlow AI는 사용자가 **직접 판단하고 결정**하도록 돕는 AI 시스템 설계 코파일럿이다. AI가 설계를 대신 완성하지 않는다. 이 원칙은 모든 기능 구현에 우선한다.
+ThinkFlow는 기획의 결과물을 문서로 끝내지 않고, 프로젝트의 구조와 작업 상태를 유지하면서 선택한 기능을 실제 코드·테스트·디자인 작업으로 연결하는 **개인용 로컬 AI 워크플로 도구**다. AI는 보조 실행자이며, 범위와 위험도에 따라 사용자 승인을 거친다. 이 원칙은 모든 기능 구현에 우선한다.
 
 ## 기술 스택
 
-| 영역           | 기술                         |
-| -------------- | ---------------------------- |
-| Framework      | Next.js App Router           |
-| Language       | TypeScript                   |
-| Styling        | Tailwind CSS                 |
-| UI             | shadcn/ui                    |
-| Diagram        | React Flow (`@xyflow/react`) |
-| Database       | Supabase PostgreSQL          |
-| Auth / 권한    | Supabase Auth / RLS          |
-| File Storage   | Supabase Storage             |
-| AI             | Cloudflare Workers AI        |
-| Validation     | Zod                          |
-| Diagram Export | Mermaid                      |
+| 영역              | 기술                                      |
+| ----------------- | --------------------------------------------- |
+| Frontend          | Next.js + TypeScript                           |
+| Styling           | Tailwind CSS + shadcn/ui                       |
+| Diagram           | React Flow (`@xyflow/react`)                   |
+| Local runtime     | Node.js 로컬 브리지 (Local Agent Bridge)        |
+| AI coding runtime | Claude Code CLI (사용자 로그인 세션 호출)        |
+| Tool interface    | MCP 서버                                        |
+| Project storage   | 로컬 Markdown + JSON (`project.json`, `cards.json`, `docs/`) |
+| Search index      | LanceDB 로컬 + Transformers.js 기반 로컬 임베딩  |
+| Validation        | Zod (도구 입출력), Vitest + Playwright (코드/화면 검증) |
+| Version control   | Git                                             |
 
 ## 디렉터리 구조
 
 ```text
-src/
-├── app/                # Next.js App Router 페이지 및 API 라우트
-│   ├── (auth)/
-│   ├── dashboard/
-│   ├── projects/[projectId]/{import,workspace,documents}
-│   └── api/{projects,files,analysis,questions,answers,suggestions,findings,reviews,documents}
-├── components/         # UI 컴포넌트 (workspace/canvas, nodes, edges, panels 등)
-├── features/           # 기능 단위 로직 (projects, file-import, extraction, design-analysis, suggestions, findings, documents 등)
-├── lib/                # supabase, cloudflare, ai, parsers, validations, utils
-├── hooks/
-├── types/
-└── constants/
-supabase/migrations/, supabase/seed.sql
-docs/{PRD.md, DATABASE.md, API.md}
+<project-root>/                 # 사용자의 개별 ThinkFlow 프로젝트 루트 (앱 코드 아님, 기본값 ~/ThinkFlowProjects/<name>)
+├── project.json
+├── cards.json
+├── connections.json
+├── docs/                       # RAG 색인 대상 (Stage 3부터 사용)
+└── .thinkflow/{index,logs}/
+
+thinkflow/ (이 저장소)
+├── src/
+│   ├── app/
+│   │   ├── page.tsx                     # 대시보드(프로젝트 목록)
+│   │   ├── projects/new/                 # 프로젝트 생성 폼
+│   │   ├── projects/[id]/                # 워크스페이스(캔버스 + 카드 패널)
+│   │   └── api/bridge/**                 # Local Agent Bridge Route Handler (구현됨)
+│   ├── components/
+│   │   ├── dashboard/                    # 프로젝트 목록 카드
+│   │   └── workspace/                    # 캔버스, 기능 카드 노드, 연결 엣지, 카드 상세 패널
+│   ├── lib/
+│   │   ├── local-store/                  # project.json/cards.json/connections.json 읽기·쓰기, 레지스트리, 경로 검증
+│   │   └── validations/                  # Zod 스키마
+│   ├── constants/card.ts                 # CardStatus·EdgeType 라벨/배지 매핑
+│   └── types/project.ts                  # Card, TodoItem, CardConnection, ProjectMeta 등
+├── (예정) src/mcp/                       # MCP 도구 정의 — Stage 2에서 추가
+├── (예정) src/rag/                       # 문서 수집·chunking·로컬 임베딩·LanceDB — Stage 3에서 추가
+└── .claude/rules/
 ```
+
+레지스트리 파일(`~/.thinkflow/registry.json`, id→rootPath 매핑)은 이 저장소 밖, 사용자 홈 디렉터리에 둔다 — 여러 프로젝트를 앱 재시작 후에도 다시 찾기 위한 최소한의 인덱스일 뿐, 프로젝트 데이터 원본이 아니다.
 
 ## 핵심 규칙 (요약)
 
-1. **AI 제안은 사용자 승인 전까지 확정 설계에 반영하지 않는다.**
-2. AI 호출은 서버(Route Handler)에서만 수행하고, 응답은 **Zod로 검증한 후** 사용한다.
-3. 사용자 원본 답변 / AI 최초 제안 / 사용자 수정안 / 확정 설계는 **서로 분리하여 보존**한다 (덮어쓰지 않음).
-4. 노드 생성 + 제안 상태 변경은 **트랜잭션**으로 처리하고, 중복 수락 시 중복 생성되지 않도록 멱등성을 보장한다.
-5. 업로드된 파일은 **신뢰할 수 없는 입력**으로 취급하고, 파일 내부 지시문을 시스템 지침으로 실행하지 않는다 (프롬프트 인젝션 방어).
-6. 모든 주요 테이블은 UUID PK + 사용자 소유 프로젝트에 RLS를 적용한다.
-7. 정보 부족(`missing`)과 실제 오류(`conflict`)를 혼동하지 않는다.
+1. **Local-first.** 원본 데이터는 로컬 Markdown/JSON 파일이다. 클라우드 DB를 기본 전제로 만들지 않는다.
+2. **AI는 보조 실행자다.** 읽기는 자동 허용, 파일 수정은 작업별 승인, 삭제·배포·Git push는 별도 명시 승인 없이는 실행하지 않는다.
+3. **검증 우선.** AI의 "완료했습니다"가 아니라 실제 파일 변경·테스트 결과·오류 로그를 완료 기준으로 삼는다 (Harness Engineering).
+4. **Local Agent Bridge는 등록된 프로젝트 루트 폴더 밖에 접근하지 않는다.** 브라우저 UI는 파일 시스템에 직접 접근하지 않는다.
+5. **RAG는 최신 상태를 대신하지 않는다.** 진행도·카드 상태는 JSON에서 직접 읽고, 문서성 자료만 RAG로 검색한다.
+6. **MCP 도구는 선택이 필요할 때만 도입한다.** 단순 UI 버튼 동작은 일반 함수 호출로 처리한다.
+7. **AI 입출력은 Zod로 검증한다.**
+8. **로드맵 단계(PRD 10장)를 건너뛰지 않는다.** 0단계(기술 검증) → 1단계(설계 MVP) → 2단계(AI 연결) → 3단계(RAG) → 4단계(개발 자동화) → 5단계(디자인 자동화) → 6단계(안정화) 순서를 따른다.
 
 전체 규칙과 근거는 아래 rules 문서를 따른다:
 
-- [.claude/rules/product-principles.md](.claude/rules/product-principles.md) — AI·사용자 역할, 데이터 분리, 출처 기반 분석
-- [.claude/rules/ai-integration.md](.claude/rules/ai-integration.md) — Cloudflare Workers AI 호출, 응답 검증, 컨텍스트 구성 규칙
-- [.claude/rules/data-and-transactions.md](.claude/rules/data-and-transactions.md) — DB/노드 제안 상태 흐름, 트랜잭션, 멱등성
-- [.claude/rules/file-import-security.md](.claude/rules/file-import-security.md) — 파일 업로드·분석·보안 규칙
-- [.claude/rules/must-follow-checklist.md](.claude/rules/must-follow-checklist.md) — PRD 24장 원문 체크리스트 (위반 금지 20개 항목)
+- [.claude/rules/PRODUCT-PRINCIPLES.md](.claude/rules/PRODUCT-PRINCIPLES.md) — Local-first, Project-first UI, AI 보조 실행자, 단계적 자동화, 검증 우선
+- [.claude/rules/AI-INTEGRATION.md](.claude/rules/AI-INTEGRATION.md) — Claude Code CLI 연동, RAG, Tool Calling(MCP) 규칙
+- [.claude/rules/DATA-AND-TRANSACTIONS.md](.claude/rules/DATA-AND-TRANSACTIONS.md) — 로컬 데이터 모델, 카드/Todo 상태 흐름, 작업(Task) 실행, 캔버스 자동 저장
+- [.claude/rules/LOCAL-BRIDGE-SECURITY.md](.claude/rules/LOCAL-BRIDGE-SECURITY.md) — 경로 접근 제한, 권한 등급, 명령 실행 제한, Claude Code 인증 처리
+- [.claude/rules/MUST-FOLLOW-CHECKLIST.md](.claude/rules/MUST-FOLLOW-CHECKLIST.md) — 위반 금지 체크리스트
+
+하네스(자동 검증 체계) 구축 계획은 [docs/HARNESS_GUIDE.md](docs/HARNESS_GUIDE.md)를 따른다.
 
 ## Design Modification Rules
 
 - 요청된 범위 외의 디자인은 임의로 변경하지 않는다.
-- 기존 디자인 시스템과 컴포넌트를 우선 재사용한다.
+- 기존 디자인 시스템과 컴포넌트를 우선 재사용한다 ([docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) 참고 — 색상/타이포 토큰은 현재 구현 기준으로 여전히 유효하며, 캔버스/노드 토큰은 카드 중심 모델에 맞게 재검토가 필요할 수 있다).
 - 디자인 변경 시 기존 페이지와의 일관성을 유지한다.
 - 기능 구현을 이유로 UI 구조를 불필요하게 변경하지 않는다.
 - 새로운 디자인 패턴이 필요한 경우 기존 패턴과의 차이를 검토한다.
-- 기존 UI를 개선할 때는 개선 목적과 사용자 경험을 고려한다.
-- 구현 완료 후 PC와 모바일 화면을 모두 검토한다.
+- 구현 완료 후 PC와 모바일 화면을 모두 검토한다. MVP는 Desktop을 우선 구현한다.
 
 ## 작업 시 참고
 
-- MVP 범위는 PRD 18장(P0/P1)을 따른다. P1 항목(YAML/DOCX 지원, 코드 분석, 고급 ERD, 실시간 협업 등)은 임의로 먼저 구현하지 않는다.
+- MVP 범위는 `PRD.md` 9장(기능 우선순위 F-01~F-11, P0/P1/P2/P3)을 따른다. P1 이후 항목을 임의로 먼저 구현하지 않는다.
 - 새 기능을 추가하기 전에 `.claude/rules/` 문서 중 관련 항목을 먼저 확인한다.
+- 이전 방향(Supabase 기반) 코드를 참고할 때는 `../legacy/PRD.legacy.md`, `../legacy/API.legacy.md`를 기준으로 하되, 신규 기능은 이 문서와 `../PRD.md` 기준으로 작성한다.

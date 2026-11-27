@@ -1,282 +1,226 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import {
-  applyEdgeChanges,
-  applyNodeChanges,
-  type Connection,
-  type Edge,
-  type EdgeChange,
-  type Node,
-  type NodeChange,
-} from "@xyflow/react";
+import Link from "next/link";
+import { ArrowLeftIcon, PlusIcon } from "lucide-react";
 import { toast } from "sonner";
 
-import { DesignCanvas } from "@/components/workspace/canvas/design-canvas";
-import type { DesignEdgeData } from "@/components/workspace/edges/design-edge";
-import type { DesignNodeData } from "@/components/workspace/nodes/design-node";
-import { NodeDetailPanel } from "@/components/workspace/panels/node-detail-panel";
-import { ProjectNavPanel } from "@/components/workspace/panels/project-nav-panel";
-import type { UpdateNodeInput } from "@/lib/validations/node";
-import type {
-  DesignNodeRow,
-  EdgeType,
-  NodeConnectionRow,
-  NodeType,
-  ProjectRow,
-} from "@/types/database";
+import { Button } from "@/components/ui/button";
+import { CardDetailPanel } from "./card-detail-panel";
+import { CreateCardDialog } from "./create-card-dialog";
+import { ProjectCanvas } from "./project-canvas";
+import type { Card, CardConnection, ProjectMeta } from "@/types/project";
 
-type SaveStatus = "idle" | "saving" | "saved" | "error";
-
-function rowToNode(row: DesignNodeRow): Node {
-  return {
-    id: row.id,
-    type: "design",
-    position: row.position,
-    data: {
-      title: row.title,
-      description: row.description,
-      nodeType: row.node_type,
-      status: row.status,
-      content: row.content,
-    } satisfies DesignNodeData,
-  };
+async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(input, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...init?.headers },
+  });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(typeof data.error === "string" ? data.error : "요청에 실패했습니다.");
+  }
+  return data as T;
 }
 
-// 콜백(onDelete/onChangeType)은 상태에 저장하지 않고 DesignCanvas에서 렌더링 시점에 주입한다
-// (렌더 순서에 따라 함수가 재정의되는 이 컴포넌트와 분리하기 위함).
-function rowToEdge(row: NodeConnectionRow): Edge {
-  return {
-    id: row.id,
-    source: row.source_node_id,
-    target: row.target_node_id,
-    type: "design",
-    data: { edgeType: row.edge_type } satisfies Pick<DesignEdgeData, "edgeType">,
-  };
-}
-
-function SaveStatusIndicator({ status }: { status: SaveStatus }) {
-  const label =
-    status === "saving"
-      ? "저장 중..."
-      : status === "saved"
-        ? "저장됨"
-        : status === "error"
-          ? "저장 실패"
-          : "";
-  if (!label) return null;
-  return (
-    <span
-      className={
-        "text-xs " + (status === "error" ? "text-destructive" : "text-muted-foreground")
-      }
-    >
-      {label}
-    </span>
-  );
-}
+type CardPatch = Partial<
+  Pick<
+    Card,
+    "title" | "description" | "status" | "completionCriteria" | "retrospective" | "position"
+  >
+>;
 
 export function WorkspaceShell({
   project,
-  initialNodes,
+  initialCards,
   initialConnections,
 }: {
-  project: ProjectRow;
-  initialNodes: DesignNodeRow[];
-  initialConnections: NodeConnectionRow[];
+  project: ProjectMeta;
+  initialCards: Card[];
+  initialConnections: CardConnection[];
 }) {
-  const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [nodes, setNodes] = useState<Node[]>(() => initialNodes.map(rowToNode));
-  const [edges, setEdges] = useState<Edge[]>(() => initialConnections.map(rowToEdge));
+  const [cards, setCards] = useState(initialCards);
+  const [connections, setConnections] = useState(initialConnections);
+  const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
 
-  const withSaveStatus = useCallback(async (fn: () => Promise<Response>) => {
-    setSaveStatus("saving");
-    try {
-      const res = await fn();
-      if (!res.ok) throw new Error("request failed");
-      setSaveStatus("saved");
-      return res;
-    } catch (err) {
-      setSaveStatus("error");
-      toast.error("저장에 실패했습니다.");
-      throw err;
-    }
+  const selectedCard = cards.find((card) => card.id === selectedCardId) ?? null;
+
+  const replaceCard = useCallback((updated: Card) => {
+    setCards((prev) => prev.map((card) => (card.id === updated.id ? updated : card)));
   }, []);
 
-  const onNodesChange = useCallback(
-    (changes: NodeChange[]) => setNodes((nds) => applyNodeChanges(changes, nds)),
-    [],
-  );
-
-  const onEdgesChange = useCallback(
-    (changes: EdgeChange[]) => setEdges((eds) => applyEdgeChanges(changes, eds)),
-    [],
-  );
-
-  const handleNodeDragStop = useCallback(
-    (node: Node) => {
-      withSaveStatus(() =>
-        fetch(`/api/nodes/${node.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ position: node.position }),
-        }),
-      ).catch(() => {});
-    },
-    [withSaveStatus],
-  );
-
-  const handleConnect = useCallback(
-    async (connection: Connection) => {
-      if (!connection.source || !connection.target) return;
+  const handleUpdateCard = useCallback(
+    async (cardId: string, patch: CardPatch) => {
       try {
-        const res = await withSaveStatus(() =>
-          fetch(`/api/projects/${project.id}/connections`, {
+        const { card } = await requestJson<{ card: Card }>(
+          `/api/bridge/projects/${project.id}/cards/${cardId}`,
+          { method: "PATCH", body: JSON.stringify(patch) },
+        );
+        replaceCard(card);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "카드 수정에 실패했습니다.");
+      }
+    },
+    [project.id, replaceCard],
+  );
+
+  const handleCreateCard = useCallback(
+    async (input: { title: string; description: string }) => {
+      try {
+        const { card } = await requestJson<{ card: Card }>(
+          `/api/bridge/projects/${project.id}/cards`,
+          {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              sourceNodeId: connection.source,
-              targetNodeId: connection.target,
+              ...input,
+              position: { x: cards.length * 40, y: cards.length * 20 },
             }),
-          }),
+          },
         );
-        const body = await res.json();
-        const row = body.connection as NodeConnectionRow;
-        setEdges((eds) => [...eds, rowToEdge(row)]);
-      } catch {
-        // 실패 토스트는 withSaveStatus에서 처리
+        setCards((prev) => [...prev, card]);
+        setSelectedCardId(card.id);
+        setCreateOpen(false);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "카드 생성에 실패했습니다.");
       }
     },
-    [project.id, withSaveStatus],
+    [cards.length, project.id],
   );
 
-  const handleDeleteConnection = useCallback(
-    (edgeId: string) => {
-      withSaveStatus(() => fetch(`/api/connections/${edgeId}`, { method: "DELETE" }))
-        .then(() => setEdges((eds) => eds.filter((e) => e.id !== edgeId)))
-        .catch(() => {});
-    },
-    [withSaveStatus],
-  );
-
-  const handleChangeConnectionType = useCallback(
-    (edgeId: string, edgeType: EdgeType) => {
-      withSaveStatus(() =>
-        fetch(`/api/connections/${edgeId}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ edgeType }),
-        }),
-      )
-        .then(() =>
-          setEdges((eds) =>
-            eds.map((e) => (e.id === edgeId ? { ...e, data: { ...e.data, edgeType } } : e)),
-          ),
-        )
-        .catch(() => {});
-    },
-    [withSaveStatus],
-  );
-
-  const handleCreateNode = useCallback(
-    async (input: { nodeType: NodeType; title: string; description?: string }) => {
-      const index = nodes.length;
-      const position = {
-        x: 100 + (index % 4) * 320,
-        y: 100 + Math.floor(index / 4) * 180,
-      };
+  const handleDeleteCard = useCallback(
+    async (cardId: string) => {
       try {
-        const res = await withSaveStatus(() =>
-          fetch(`/api/projects/${project.id}/nodes`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ ...input, position }),
-          }),
+        await requestJson(`/api/bridge/projects/${project.id}/cards/${cardId}`, {
+          method: "DELETE",
+        });
+        setCards((prev) => prev.filter((card) => card.id !== cardId));
+        setConnections((prev) =>
+          prev.filter((conn) => conn.sourceCardId !== cardId && conn.targetCardId !== cardId),
         );
-        const body = await res.json();
-        const row = body.node as DesignNodeRow;
-        setNodes((nds) => [...nds, rowToNode(row)]);
-        setSelectedNodeId(row.id);
-      } catch {
-        // 실패 토스트는 withSaveStatus에서 처리
+        setSelectedCardId((current) => (current === cardId ? null : current));
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "카드 삭제에 실패했습니다.");
       }
     },
-    [nodes.length, project.id, withSaveStatus],
+    [project.id],
   );
 
-  const handleUpdateNode = useCallback(
-    async (nodeId: string, input: UpdateNodeInput) => {
+  const handleConnectCards = useCallback(
+    async (sourceCardId: string, targetCardId: string) => {
       try {
-        const res = await withSaveStatus(() =>
-          fetch(`/api/nodes/${nodeId}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(input),
-          }),
+        const { connection } = await requestJson<{ connection: CardConnection }>(
+          `/api/bridge/projects/${project.id}/connections`,
+          { method: "POST", body: JSON.stringify({ sourceCardId, targetCardId }) },
         );
-        const body = await res.json();
-        const row = body.node as DesignNodeRow;
-        setNodes((nds) => nds.map((n) => (n.id === nodeId ? rowToNode(row) : n)));
-        toast.success("노드를 저장했습니다.");
-      } catch {
-        // 실패 토스트는 withSaveStatus에서 처리
+        setConnections((prev) => [...prev, connection]);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "연결 생성에 실패했습니다.");
       }
     },
-    [withSaveStatus],
+    [project.id],
   );
 
-  const handleDeleteNode = useCallback(
-    async (nodeId: string) => {
+  const handleAddTodo = useCallback(
+    async (cardId: string, title: string) => {
       try {
-        await withSaveStatus(() => fetch(`/api/nodes/${nodeId}`, { method: "DELETE" }));
-        setNodes((nds) => nds.filter((n) => n.id !== nodeId));
-        setEdges((eds) => eds.filter((e) => e.source !== nodeId && e.target !== nodeId));
-        setSelectedNodeId((current) => (current === nodeId ? null : current));
-        toast.success("노드를 삭제했습니다.");
-      } catch {
-        // 실패 토스트는 withSaveStatus에서 처리
+        const { card } = await requestJson<{ card: Card }>(
+          `/api/bridge/projects/${project.id}/cards/${cardId}/todos`,
+          { method: "POST", body: JSON.stringify({ title }) },
+        );
+        replaceCard(card);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Todo 추가에 실패했습니다.");
       }
     },
-    [withSaveStatus],
+    [project.id, replaceCard],
   );
 
-  const selectedNode = nodes.find((n) => n.id === selectedNodeId) ?? null;
+  const handleToggleTodo = useCallback(
+    async (cardId: string, todoId: string, done: boolean) => {
+      try {
+        const { card } = await requestJson<{ card: Card }>(
+          `/api/bridge/projects/${project.id}/cards/${cardId}/todos/${todoId}`,
+          { method: "PATCH", body: JSON.stringify({ done }) },
+        );
+        replaceCard(card);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Todo 변경에 실패했습니다.");
+      }
+    },
+    [project.id, replaceCard],
+  );
+
+  const handleDeleteTodo = useCallback(
+    async (cardId: string, todoId: string) => {
+      try {
+        const { card } = await requestJson<{ card: Card }>(
+          `/api/bridge/projects/${project.id}/cards/${cardId}/todos/${todoId}`,
+          { method: "DELETE" },
+        );
+        replaceCard(card);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Todo 삭제에 실패했습니다.");
+      }
+    },
+    [project.id, replaceCard],
+  );
+
+  const handleMoveCard = useCallback(
+    (cardId: string, position: { x: number; y: number }) => {
+      setCards((prev) => prev.map((card) => (card.id === cardId ? { ...card, position } : card)));
+      void handleUpdateCard(cardId, { position });
+    },
+    [handleUpdateCard],
+  );
 
   return (
-    <div className="flex flex-1 flex-col">
-      <header className="flex items-center justify-between border-b px-4 py-2">
-        <span className="text-sm font-medium">Design Workspace</span>
-        <SaveStatusIndicator status={saveStatus} />
-      </header>
-      <div className="flex flex-1 overflow-hidden">
-        <ProjectNavPanel
-          project={project}
-          nodes={nodes}
-          selectedNodeId={selectedNodeId}
-          onSelectNode={setSelectedNodeId}
-          onCreateNode={handleCreateNode}
-        />
-        <div className="relative flex-1">
-          <DesignCanvas
-            nodes={nodes}
-            edges={edges}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
-            onConnect={handleConnect}
-            onNodeClick={setSelectedNodeId}
-            onPaneClick={() => setSelectedNodeId(null)}
-            onNodeDragStop={handleNodeDragStop}
-            onDeleteEdge={handleDeleteConnection}
-            onChangeEdgeType={handleChangeConnectionType}
-          />
+    <div className="flex h-dvh flex-col">
+      <header className="flex items-center justify-between border-b border-border px-4 py-3">
+        <div className="flex items-center gap-3">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            render={<Link href="/" aria-label="대시보드로" />}
+          >
+            <ArrowLeftIcon />
+          </Button>
+          <div>
+            <h1 className="font-heading text-sm font-medium">{project.name}</h1>
+            <p className="line-clamp-1 text-xs text-muted-foreground">
+              {project.goal || "목표가 아직 입력되지 않았습니다."}
+            </p>
+          </div>
         </div>
-        <NodeDetailPanel
-          node={selectedNode}
-          onUpdate={handleUpdateNode}
-          onDelete={handleDeleteNode}
+        <Button size="sm" onClick={() => setCreateOpen(true)}>
+          <PlusIcon data-icon="inline-start" />새 카드
+        </Button>
+      </header>
+
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_320px]">
+        <ProjectCanvas
+          cards={cards}
+          connections={connections}
+          selectedCardId={selectedCardId}
+          onSelectCard={setSelectedCardId}
+          onMoveCard={handleMoveCard}
+          onConnectCards={handleConnectCards}
         />
+        <aside className="min-h-0 border-l border-border">
+          <CardDetailPanel
+            card={selectedCard}
+            onUpdateCard={(patch) => selectedCard && handleUpdateCard(selectedCard.id, patch)}
+            onDeleteCard={() => selectedCard && handleDeleteCard(selectedCard.id)}
+            onAddTodo={(title) => selectedCard && handleAddTodo(selectedCard.id, title)}
+            onToggleTodo={(todoId, done) =>
+              selectedCard && handleToggleTodo(selectedCard.id, todoId, done)
+            }
+            onDeleteTodo={(todoId) => selectedCard && handleDeleteTodo(selectedCard.id, todoId)}
+          />
+        </aside>
       </div>
+
+      <CreateCardDialog open={createOpen} onOpenChange={setCreateOpen} onCreate={handleCreateCard} />
     </div>
   );
 }

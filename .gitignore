@@ -33,12 +33,15 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 
-# supabase
-/supabase
-
 # vercel
 .vercel
 
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# claude
+/.impeccable
+
+# local-only (구버전 참고용, public GitHub 저장소에 올리지 않음)
+/.claude/rules/legacy

@@ -1,23 +1,28 @@
 import Link from "next/link";
+import { PlusIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { ProjectList } from "@/components/dashboard/project-list";
+import { listProjects } from "@/lib/local-store/project-data";
 
-export default function Home() {
+export default async function Home() {
+  const projects = await listProjects();
+
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-6 px-6 text-center">
-      <span className="font-heading text-2xl font-medium">ThinkFlow AI</span>
-      <p className="max-w-md text-sm text-muted-foreground">
-        AI의 질문과 검토를 통해 설계 사고를 확장하고, 개발에 바로 활용할 수 있는 설계 구조와
-        문서를 만드는 시스템 설계 코파일럿입니다.
-      </p>
-      <div className="flex gap-2">
-        <Button render={<Link href="/signup" />} size="lg">
-          시작하기
-        </Button>
-        <Button render={<Link href="/login" />} variant="outline" size="lg">
-          로그인
+    <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-6 py-10">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="font-heading text-xl font-medium">ThinkFlow</h1>
+          <p className="text-sm text-muted-foreground">
+            로컬 프로젝트 공간 · 로그인 없이 작업합니다
+          </p>
+        </div>
+        <Button render={<Link href="/projects/new" />}>
+          <PlusIcon data-icon="inline-start" />새 프로젝트
         </Button>
       </div>
+
+      <ProjectList projects={projects} />
     </div>
   );
 }

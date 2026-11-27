@@ -15,8 +15,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "ThinkFlow AI",
-  description: "AI가 질문과 검토로 설계 사고를 확장하는 시스템 설계 코파일럿",
+  title: "ThinkFlow",
+  description:
+    "프로젝트를 다이어그램과 기능 카드로 구조화하고, 승인된 작업을 Claude Code로 연결하는 로컬 AI 워크플로 도구",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
