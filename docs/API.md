@@ -2,7 +2,7 @@
 
 `PRD.md`(개정안 반영) 4~7장을 기준으로, UI ↔ Local Agent Bridge ↔ MCP 도구 ↔ Claude Code 사이의 인터페이스를 정리한 문서다.
 
-> 로드맵 1단계(설계 MVP) 범위(프로젝트/카드/Todo/연결 CRUD)는 `src/app/api/bridge/**`에 실제 구현되어 있다. 2단계(AI 연결) 이후의 MCP 도구·Claude Code 실행·RAG 검색 엔드포인트는 아직 "계획" 상태다. 이전 버전(Supabase 기반) API 명세는 `../../legacy/API.legacy.md` 참고.
+> 로드맵 1단계(설계 MVP: 프로젝트/카드/Todo/연결 CRUD)와 2단계(AI 연결: Claude Code CLI 호출 + MCP 도구 2개)가 `src/app/api/bridge/**`·`src/lib/claude-code/`·`src/mcp/`에 실제 구현되어 있다. 3단계(로컬 RAG) 검색 엔드포인트는 아직 "계획" 상태다. 이전 버전(Supabase 기반) API 명세는 `../../legacy/API.legacy.md` 참고.
 
 ---
 
@@ -199,45 +199,47 @@ UI가 직접 호출하는 로컬 API. PRD 9.1 F-01~F-04 대응. Next.js Route Ha
 
 Stage 1에서는 `docs/` 폴더 자체는 프로젝트 생성 시 함께 만들지만(향후 RAG 색인 대상), 목록·검색 API는 아직 없다.
 
-### 4.5 Claude Code 실행 — 계획 (Stage 2 · AI 연결)
+### 4.5 Claude Code 실행 — 구현 (Stage 2)
 
-| Method | Endpoint                                 | 기능                            |
-| ------ | ------------------------------------------- | ---------------------------------- |
-| POST   | `/api/bridge/projects/[id]/cards/[cardId]/plan`    | 선택 카드 기준 작업 계획 생성 요청(AI 호출) |
-| POST   | `/api/bridge/projects/[id]/cards/[cardId]/execute` | 승인된 작업 계획을 Claude Code CLI에 전달 |
-| GET    | `/api/bridge/tasks/[taskId]`                    | 실행 상태/로그/변경 파일/테스트 결과 조회 |
-| POST   | `/api/bridge/tasks/[taskId]/approve`            | 승인 대기 작업 승인                 |
-| POST   | `/api/bridge/tasks/[taskId]/reject`             | 승인 대기 작업 거부                 |
+| Method | Endpoint                                                | 기능                            | 상태 |
+| ------ | ------------------------------------------------------------ | ---------------------------------- | ---- |
+| POST   | `/api/bridge/projects/[id]/cards/[cardId]/plan`               | 선택 카드 기준 작업 계획 생성 요청(Claude Code `--permission-mode plan` 호출) | 구현 |
+| POST   | `/api/bridge/projects/[id]/cards/[cardId]/execute`            | 승인된 작업을 Claude Code CLI에 전달(`--permission-mode acceptEdits`) | 구현 |
+| GET    | `/api/bridge/projects/[id]/tasks/[taskId]`                    | 실행 상태/결과/비용 조회            | 구현 |
 
-카드 상세 패널의 "AI 작업 패널" 자리는 Stage 1 UI에 이미 플레이스홀더로 표시되어 있다(`src/components/workspace/card-detail-panel.tsx`).
+카드 상세 패널의 "AI 작업 패널"(`src/components/workspace/ai-task-panel.tsx`)이 이 세 엔드포인트를 호출·폴링한다.
 
-- `POST /bridge/cards/[id]/execute` 응답은 즉시 결과를 반환하지 않고 `{ "task": { id, status: "running" } }`를 반환한다. 클라이언트는 `GET /bridge/tasks/[taskId]`로 polling하거나 상태 이벤트를 구독한다.
-- 실행 완료 시 변경 파일 목록, 테스트 결과, 오류 로그를 `task` 레코드에 기록하고 카드 상태/회고에 반영한다 (PRD 3장 대표 사용 흐름).
+- `plan`/`execute` 응답은 즉시 결과를 반환하지 않고 `{ "task": { id, status: "running" } }`(`202`)를 반환한다. `task-runner.ts`가 백그라운드에서 `claude -p`를 실행하고 완료되면 `task` 레코드를 `success`/`failed`로 갱신한다. 클라이언트는 `GET .../tasks/[taskId]`로 polling한다 (2초 간격, `ai-task-panel.tsx`).
+- 별도의 `/tasks/[taskId]/approve`·`/reject` 엔드포인트는 두지 않았다 — "실행" 버튼을 눌러 `execute`를 호출하는 행위 자체가 승인이다 (초안에서 구상했던 더 세밀한 승인 단계는 아직 없음).
+- Task 상태는 `running` → `success`/`failed` 2단계로만 구성했다. `resultText`는 Claude Code의 최종 텍스트 응답(계획 설명 또는 변경·검증 요약)이고, 변경 파일 diff를 구조화해서 보여주는 기능은 아직 없다(사용자가 직접 파일을 확인해야 함).
+- 프롬프트는 `task-runner.ts`의 `buildPrompt()`가 카드의 제목·설명·완료 조건·Todo로부터 구성하며, MCP 도구 호출 시 쓸 `projectId`/`cardId`를 프롬프트에 포함한다.
+- 프롬프트는 CLI 인자가 아니라 **stdin**으로 전달한다(`run-claude-code.ts`). Windows에서 `claude(.cmd)`를 찾으려면 `shell: true`가 필요한데, `shell: true`는 전체 명령을 cmd.exe 한 줄로 합치므로 여러 줄짜리 프롬프트를 인자로 넘기면 줄바꿈에서 깨진다 — 실제로 이 문제에 부딪혀 stdin 방식으로 바꿨다.
 
 ---
 
-## 5. MCP 도구 정의 — 계획 (Sprint 2~3 상당)
+## 5. MCP 도구 정의 — 구현 (Stage 2, 2개)
 
-AI(Claude Code)가 호출하는 도구. PRD 7.2 대응. 모든 도구 입력은 Zod 스키마로 검증한다.
+AI(Claude Code)가 호출하는 도구. PRD 7.2 대응. `src/mcp/server.ts`에 `@modelcontextprotocol/sdk`로 구현되어 있고, Claude Code가 `--mcp-config`(임시 JSON, `mcp-config.ts`가 매 실행마다 생성)로 stdio 서버로 띄워 호출한다. 독립 프로세스이므로 `tsx`(devDependency)로 TypeScript를 직접 실행한다.
 
-| 도구                     | 역할                                  | 권한          | 입력 요약                              | 출력 요약 |
-| ------------------------ | ---------------------------------------- | ------------- | ------------------------------------------ | ----------- |
-| `get_project`            | 프로젝트 기본 정보·폴더·현재 단계 조회     | 읽기          | `{ projectId }`                             | `ProjectMeta` |
-| `get_card_context`       | 선택 카드의 요구사항·Todo·관련 파일 조회   | 읽기          | `{ cardId }`                                | `Card` + 관련 문서 발췌 |
-| `search_project_docs`    | RAG 검색을 실행하고 출처 문서 반환         | 읽기          | `{ projectId, query, topK? }`               | `{ results: { docPath, excerpt, score }[] }` |
-| `create_or_update_todo`  | 작업 계획을 Todo로 등록/수정               | 쓰기 승인     | `{ cardId, todo: { id?, title, done? } }`   | 갱신된 `TodoItem` |
-| `update_card_status`     | 카드 진행 상태 변경                       | 쓰기 승인     | `{ cardId, status }`                        | 갱신된 `Card` |
-| `run_project_tests`      | 허용된 테스트 명령 실행 및 결과 반환        | 실행 승인     | `{ projectId, command }` (허용 목록 내)     | `{ passed, failed, output }` |
-| `apply_code_task`        | Claude Code에 승인된 코드 작업 전달         | 파일 수정 승인 | `{ cardId, taskDescription, allowedPaths }` | `{ taskId, status }` |
+| 도구                     | 역할                                  | 권한          | 입력 요약                              | 출력 요약 | 상태 |
+| ------------------------ | ---------------------------------------- | ------------- | ------------------------------------------ | ----------- | ---- |
+| `get_card_context`       | 선택 카드의 제목·설명·완료 조건·Todo·상태·진행도 조회 | 읽기 | `{ projectId, cardId }`                     | `Card` (JSON 전체) | 구현 |
+| `update_card_status`     | 카드 진행 상태 변경                       | 쓰기 승인     | `{ projectId, cardId, status }`             | 갱신된 `Card` | 구현 |
 
-### 5.1 도구 선택 원칙
+PRD 7.2에서 구상했던 `get_project`, `search_project_docs`, `create_or_update_todo`, `run_project_tests`, `apply_code_task`는 아직 없다 — F-06("MCP 도구 1~2개")에 맞춰 최소 구성으로 시작했다. `search_project_docs`는 RAG(Stage 3)와 함께, `run_project_tests`/`apply_code_task`는 Claude Code가 이미 Bash/Edit 도구로 같은 역할을 하고 있어 우선순위가 낮다.
+
+### 5.1 권한 등급과 Claude Code 자체 권한 시스템의 상호작용 (구현 중 확인된 사항)
+
+- `--permission-mode acceptEdits`는 파일 **Edit/Write** 도구만 자동 승인한다. MCP 도구 호출은 별도 카테고리라서, `acceptEdits`여도 MCP 도구를 호출하려 하면 비대화형 세션에서는 승인 대기 상태로 멈춘다(실제로 처음 테스트에서 `update_card_status` 호출이 막혔다).
+- 해결: `task-runner.ts`가 `--allowedTools`에 `mcp__thinkflow__get_card_context`, `mcp__thinkflow__update_card_status`를 명시적으로 넘겨 이 두 도구만 승인 없이 호출 가능하게 한다. MCP 도구의 Claude Code 권한 이름은 `mcp__<--mcp-config 서버 키>__<도구 이름>` 형식이다.
+- `plan` 모드(읽기 전용)는 이 allowlist 없이도 도구 호출이 되는 것으로 보이지만, 일관성을 위해 plan/execute 모두 같은 allowlist를 전달한다.
+
+### 5.2 도구 선택 원칙
 
 - 항상 모든 요청에 도구를 쓰지는 않는다. UI 버튼으로 정해진 단일 동작은 Local Agent Bridge API를 직접 호출하고, AI가 선택해야 하는 상황(자연어 요청에 따라 필요한 동작이 달라질 때)에만 MCP 도구를 거친다 (PRD 7.3).
-- `search_project_docs`는 최신 Todo/카드 상태를 대체하지 않는다. 진행 상태는 `get_card_context`로 JSON을 직접 읽는다 (PRD 4.1, 11.6).
-- `run_project_tests`의 `command`는 프로젝트별 허용 목록(allowlist)에 있는 명령만 실행 가능하며, 임의 셸 명령을 받지 않는다.
-- `apply_code_task`의 `allowedPaths`는 선택 카드와 관련된 경로로 제한하고, 프로젝트 루트 밖의 경로는 거부한다.
+- 진행 상태(Todo·카드 상태)는 `get_card_context`로 JSON을 직접 읽는다 — RAG(Stage 3)가 생기더라도 이 역할을 대신하지 않는다 (PRD 4.1, 11.6).
 
-### 5.2 검증 기준 (PRD 7.4)
+### 5.3 검증 기준 (PRD 7.4)
 
 - 도구 선택 정확도: 요청에 적합한 도구를 선택했는가
 - 실행 성공률: 유효한 인자와 권한으로 도구가 정상 실행됐는가
@@ -248,11 +250,11 @@ AI(Claude Code)가 호출하는 도구. PRD 7.2 대응. 모든 도구 입력은 
 
 ## 6. 보안 및 권한 요약
 
-- Local Agent Bridge는 등록된 프로젝트 루트 폴더 밖에는 어떤 경우에도 접근하지 않는다.
-- 파일 수정 전 Git 상태(uncommitted changes 여부)를 확인하고, 작업 단위로 diff를 `.thinkflow/logs/`에 남긴다.
-- 명령 실행은 허용 목록과 타임아웃을 둔다.
+- Local Agent Bridge는 등록된 프로젝트 루트 폴더 밖에는 어떤 경우에도 접근하지 않는다. Claude Code CLI도 `cwd`를 프로젝트 루트로 고정해 실행한다(`--add-dir`로 추가 경로를 넓히지 않음).
+- 명령 실행(`run_project_tests` 등 셸 명령 허용 목록)과 타임아웃: Claude Code 프로세스 자체에는 5분 타임아웃을 두었다(`run-claude-code.ts`). 프로젝트별 명령 allowlist(F-10, 테스트 실행)는 아직 없다.
 - ThinkFlow는 Claude 계정 인증 정보를 직접 수집·저장·중계하지 않는다. 사용자가 로컬 Claude Code CLI에 직접 로그인한 세션을 호출만 한다 (PRD 12장).
-- AI 응답(작업 계획, 노드/카드 제안 등)은 사용 전 Zod로 검증한다.
+- AI 응답(작업 계획, 카드 제안 등)은 사용 전 Zod로 검증한다. 다만 Claude Code의 최종 텍스트 응답(`resultText`) 자체는 구조화된 JSON이 아니라 자유 텍스트이므로, 검증 대상은 MCP 도구 호출의 입력 인자(`get_card_context`/`update_card_status`의 Zod 스키마)다.
+- **아직 구현하지 않은 것** (문서화만 해 두고 코드는 없음): 파일 수정 전 Git 상태(uncommitted changes) 확인, 작업 단위 diff를 `.thinkflow/logs/`에 기록. Stage 2 1차 구현에서는 Claude Code 자체의 파일 접근 로그에 의존하고 있다 — 다음 반복에서 보강 대상이다.
 
 ---
 
@@ -277,12 +279,16 @@ AI(Claude Code)가 호출하는 도구. PRD 7.2 대응. 모든 도구 입력은 
 | DELETE | `/api/bridge/projects/[id]/connections/[connectionId]`            | 연결 삭제              | 구현 |
 | GET    | `/api/bridge/projects/[id]/docs`                                  | 문서 목록              | 계획 (Stage 3) |
 | GET    | `/api/bridge/projects/[id]/docs/search`                           | 문서 키워드 검색        | 계획 (Stage 3) |
-| POST   | `/api/bridge/projects/[id]/cards/[cardId]/plan`                   | 작업 계획 생성          | 계획 (Stage 2) |
-| POST   | `/api/bridge/projects/[id]/cards/[cardId]/execute`                | 작업 실행(Claude Code) | 계획 (Stage 2) |
-| GET    | `/api/bridge/tasks/[taskId]`                                      | 실행 상태/로그 조회      | 계획 (Stage 2) |
-| POST   | `/api/bridge/tasks/[taskId]/approve`                              | 작업 승인              | 계획 (Stage 2) |
-| POST   | `/api/bridge/tasks/[taskId]/reject`                               | 작업 거부              | 계획 (Stage 2) |
+| POST   | `/api/bridge/projects/[id]/cards/[cardId]/plan`                   | 작업 계획 생성(Claude Code) | 구현 |
+| POST   | `/api/bridge/projects/[id]/cards/[cardId]/execute`                | 작업 실행(Claude Code) | 구현 |
+| GET    | `/api/bridge/projects/[id]/tasks/[taskId]`                        | 실행 상태/결과 조회      | 구현 |
 
-MCP 도구 7종(`get_project` 등)은 위 Local Agent Bridge API의 읽기/쓰기 기능을 AI 호출용으로 노출한 것으로, 별도 엔드포인트 없이 MCP 서버 내부에서 동일 로직을 재사용할 예정이다 (Stage 2에서 `src/mcp/`로 구축).
+MCP 도구는 2개(`get_card_context`, `update_card_status`) 구현되어 있다 — 5장 참고. PRD 7.2가 구상한 나머지 도구(`get_project`, `search_project_docs`, `create_or_update_todo`, `run_project_tests`, `apply_code_task`)는 아직 없다.
 
-구현 코드 위치: `src/lib/local-store/{paths,registry,project-data}.ts` (데이터 계층), `src/lib/validations/{project,card,connection}.ts` (Zod 스키마), `src/app/api/bridge/**` (Route Handler).
+구현 코드 위치:
+- 데이터 계층: `src/lib/local-store/{paths,registry,project-data,task-store}.ts`
+- Zod 스키마: `src/lib/validations/{project,card,connection}.ts`
+- Route Handler: `src/app/api/bridge/**`
+- Claude Code 호출: `src/lib/claude-code/{run-claude-code,mcp-config,task-runner}.ts`
+- MCP 서버: `src/mcp/server.ts`
+- UI: `src/components/workspace/ai-task-panel.tsx`

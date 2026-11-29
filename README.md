@@ -13,8 +13,8 @@
 
 1. 새 프로젝트를 생성하고 서비스 목표와 사용자 요구를 입력한다.
 2. 확정된 기능을 다이어그램 캔버스에 기능 카드로 만들고, 카드별 Todo와 완료 조건을 연결한다.
-3. 카드를 선택해 관련 문서를 검색하거나 개발 계획을 만든다 (Stage 2 이후).
-4. 사용자가 승인하면 MCP 도구 또는 Claude Code가 로컬 파일을 읽고 수정하고 테스트한다 (Stage 2 이후).
+3. 카드를 선택해 "작업 계획 만들기"로 Claude Code에게 읽기 전용 계획을 요청한다.
+4. 계획을 확인하고 "실행"을 누르면 승인된 범위에서 Claude Code가 실제로 파일을 수정한다(MCP 도구로 카드 상태 조회/변경 가능). 문서 검색·테스트 실행은 아직 없다.
 5. 테스트 결과와 변경 내역을 카드 상태·회고에 반영한다.
 
 ## 기술 스택
@@ -53,12 +53,13 @@ thinkflow/ (이 저장소)
 │   │   ├── dashboard/                    # 프로젝트 목록 카드
 │   │   └── workspace/                    # 캔버스, 기능 카드 노드, 연결 엣지, 카드 상세 패널
 │   ├── lib/
-│   │   ├── local-store/                  # project.json/cards.json/connections.json 읽기·쓰기, 레지스트리, 경로 검증
-│   │   └── validations/                  # Zod 스키마
+│   │   ├── local-store/                  # project/cards/connections/tasks 읽기·쓰기, 레지스트리, 경로 검증
+│   │   ├── validations/                  # Zod 스키마
+│   │   └── claude-code/                  # Claude Code CLI 호출, MCP 설정 생성, Task 오케스트레이션
+│   ├── mcp/server.ts                     # MCP 도구 2개(get_card_context, update_card_status)
 │   ├── constants/card.ts                 # CardStatus·EdgeType 라벨/배지 매핑
-│   └── types/project.ts                  # Card, TodoItem, CardConnection, ProjectMeta 등
-├── (예정) src/mcp/                       # MCP 도구 정의 — Stage 2
-├── (예정) src/rag/                       # 문서 수집·chunking·로컬 임베딩·LanceDB — Stage 3
+│   └── types/{project,task}.ts           # Card, TodoItem, CardConnection, ProjectMeta, Task 등
+├── (예정) src/rag/                       # 문서 수집·chunking·로컬 임베딩·LanceDB — Stage 3 (사용자 직접 설계)
 └── .claude/rules/                        # 작업 규칙 (local-first, 보안, 데이터 모델 등)
 ```
 
@@ -94,19 +95,19 @@ npm run dev
 
 ## 진행도
 
-PRD([PRD.md](../PRD.md) 9.1절) 기준 기능 우선순위와 10장 로드맵을 기준으로 기록한다. 날짜는 해당 기능의 구현이 코드베이스에 반영된 날짜다.
+PRD([PRD.md](../PRD.md) 9.1절) 기준 기능 우선순위와 10장 로드맵을 기준으로 기록한다. 날짜는 해당 기능의 구현이 코드베이스에 반영된 날짜다. 각 단계에서 겪은 이슈·오류 수정·회고는 표가 아니라 [docs/HISTORY.md](docs/HISTORY.md)에 시간순으로 기록한다.
 
 | 단계 / 기능                                | 우선순위 | 상태      | 완료(또는 착수)일 | 비고                                                                           |
 | ------------------------------------------ | -------- | --------- | ----------------- | ------------------------------------------------------------------------------ |
-| 0. 기술 검증 (Claude Code CLI 호출 가능성) | —        | ⬜ 미착수 | —                 | 로드맵상 1단계와 함께 가야 하나, CLI 연동 코드는 아직 없음                     |
+| 0. 기술 검증 (Claude Code CLI 호출 가능성) | —        | ✅ 완료   | 2026-11-29        | 비대화형(`claude -p --output-format json`) 호출 PoC 확인 (`src/lib/claude-code/run-claude-code.ts`) |
 | F-01 프로젝트 생성·선택                    | P0       | ✅ 완료   | 2026-11-27        | 생성 폼 + 대시보드 프로젝트 목록, `registry.json`으로 재오픈 지원              |
 | F-02 로컬 데이터 저장                      | P0       | ✅ 완료   | 2026-11-27        | `project.json`/`cards.json`/`connections.json` 읽기·쓰기 (`local-store`)       |
 | F-03 다이어그램 UI                         | P0       | ✅ 완료   | 2026-11-27        | React Flow 캔버스, 기능 카드 노드, 연결 엣지, 카드 선택 시 상세 표시           |
 | F-04 카드 상세·Todo                        | P0       | ✅ 완료   | 2026-11-27        | 카드 설명·완료 조건·Todo·상태·진행도 표시 및 수정, Local Agent Bridge API 연동 |
-| F-05 Claude Code 연결                      | P0       | ⬜ 미착수 | —                 | CLI 인증 확인·작업 요청 전달 로직 없음                                         |
-| F-06 MCP 도구 1~2개                        | P1       | ⬜ 미착수 | —                 | Stage 2에서 `src/mcp/`로 추가 예정                                             |
+| F-05 Claude Code 연결                      | P0       | ✅ 완료   | 2026-11-29        | 카드 상세 패널에서 plan/execute 요청 → Task 폴링, 결과·비용 표시 (`ai-task-panel.tsx`) |
+| F-06 MCP 도구 1~2개                        | P1       | ✅ 완료   | 2026-11-29        | `get_card_context`(읽기), `update_card_status`(쓰기) 구현, `--allowedTools`로 승인 |
 | F-07 문서 검색                             | P1       | ⬜ 미착수 | —                 |                                                                                |
-| F-08 로컬 RAG                              | P1       | ⬜ 미착수 | —                 | Stage 3에서 `src/rag/`로 추가 예정                                             |
-| F-09 코드 작업 실행                        | P2       | ⬜ 미착수 | —                 |                                                                                |
-| F-10 테스트·검증                           | P2       | ⬜ 미착수 | —                 |                                                                                |
+| F-08 로컬 RAG                              | P1       | ⬜ 미착수 | —                 | Stage 3 — 사용자가 직접 설계·구현 예정 (자동 생성하지 않음)                     |
+| F-09 코드 작업 실행                        | P2       | 🟡 부분   | 2026-11-29        | `execute`가 실제 파일 수정까지 수행하나, 변경 diff 구조화·Git 상태 확인은 미구현 |
+| F-10 테스트·검증                           | P2       | ⬜ 미착수 | —                 | 프로젝트별 테스트 명령 allowlist·결과 파싱 없음                                 |
 | F-11 디자인 생성                           | P3       | ⬜ 미착수 | —                 |                                                                                |

@@ -3,27 +3,18 @@
 import { useState } from "react";
 import { PlusIcon, TrashIcon } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Separator } from "@/components/ui/separator";
-import { Textarea } from "@/components/ui/textarea";
 import { CARD_STATUSES, CARD_STATUS_LABEL } from "@/constants/card";
 import type { Card, CardStatus, TodoItem } from "@/types/project";
+
+import { AiTaskPanel } from "./ai-task-panel";
+import "./card-detail-panel.css";
 
 type CardPatch = Partial<
   Pick<Card, "title" | "description" | "status" | "completionCriteria" | "retrospective">
 >;
 
 export function CardDetailPanel({
+  projectId,
   card,
   onUpdateCard,
   onDeleteCard,
@@ -31,6 +22,7 @@ export function CardDetailPanel({
   onToggleTodo,
   onDeleteTodo,
 }: {
+  projectId: string;
   card: Card | null;
   onUpdateCard: (patch: CardPatch) => void;
   onDeleteCard: () => void;
@@ -43,8 +35,8 @@ export function CardDetailPanel({
 
   if (!card) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-sm text-muted-foreground">
-        <p>캔버스에서 카드를 선택하면 상세 정보를 확인할 수 있습니다.</p>
+      <div className="tf-cdEmpty">
+        <p>캔버스 또는 설계 탐색기에서 카드를 선택하면 상세 정보를 확인할 수 있습니다.</p>
       </div>
     );
   }
@@ -69,73 +61,65 @@ export function CardDetailPanel({
   }
 
   return (
-    <div className="flex h-full flex-col gap-4 overflow-y-auto p-4">
-      <div className="flex items-start justify-between gap-2">
-        <Input
+    <div className="tf-cd">
+      <div className="tf-cdRow">
+        <input
+          className="tf-cdTitleInput"
           value={card.title}
           onChange={(e) => onUpdateCard({ title: e.target.value })}
-          className="font-heading text-base font-medium"
         />
-        <Button
-          variant="destructive"
-          size="icon-sm"
-          onClick={onDeleteCard}
-          aria-label="카드 삭제"
-        >
-          <TrashIcon />
-        </Button>
+        <button type="button" className="tf-cdDeleteBtn" onClick={onDeleteCard} aria-label="카드 삭제">
+          <TrashIcon className="size-3.5" />
+        </button>
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <Label>상태</Label>
-        <Select
+      <div className="tf-cdField">
+        <span className="tf-cdLabel">상태</span>
+        <select
+          className="tf-cdSelect"
           value={card.status}
-          onValueChange={(value) => onUpdateCard({ status: value as CardStatus })}
+          onChange={(e) => onUpdateCard({ status: e.target.value as CardStatus })}
         >
-          <SelectTrigger size="sm">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {CARD_STATUSES.map((status) => (
-              <SelectItem key={status} value={status}>
-                {CARD_STATUS_LABEL[status]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          {CARD_STATUSES.map((status) => (
+            <option key={status} value={status}>
+              {CARD_STATUS_LABEL[status]}
+            </option>
+          ))}
+        </select>
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="card-description">설명</Label>
-        <Textarea
-          id="card-description"
+      <div className="tf-cdField">
+        <span className="tf-cdLabel">설명</span>
+        <textarea
+          className="tf-cdTextarea"
           value={card.description}
           onChange={(e) => onUpdateCard({ description: e.target.value })}
           placeholder="카드에 대한 설명을 입력하세요."
         />
       </div>
 
-      <Separator />
+      <hr className="tf-cdDivider" />
 
-      <div className="flex flex-col gap-2">
-        <Label>완료 조건</Label>
+      <div className="tf-cdField">
+        <span className="tf-cdLabel">완료 조건</span>
         {card.completionCriteria.map((criterion, index) => (
-          <div key={`${criterion}-${index}`} className="flex items-center gap-2">
-            <Badge variant="outline" className="flex-1 justify-start truncate">
+          <div key={`${criterion}-${index}`} className="tf-cdPillRow">
+            <span className="tf-cdPill" title={criterion}>
               {criterion}
-            </Badge>
-            <Button
-              variant="ghost"
-              size="icon-xs"
+            </span>
+            <button
+              type="button"
+              className="tf-cdIconBtn"
               onClick={() => handleRemoveCriterion(index)}
               aria-label="완료 조건 삭제"
             >
-              <TrashIcon />
-            </Button>
+              <TrashIcon className="size-3" />
+            </button>
           </div>
         ))}
-        <div className="flex gap-2">
-          <Input
+        <div className="tf-cdAddRow">
+          <input
+            className="tf-cdInput"
             value={newCriterion}
             onChange={(e) => setNewCriterion(e.target.value)}
             placeholder="완료 조건 추가"
@@ -143,46 +127,46 @@ export function CardDetailPanel({
               if (e.key === "Enter") handleAddCriterion();
             }}
           />
-          <Button
-            variant="outline"
-            size="icon-sm"
+          <button
+            type="button"
+            className="tf-cdAddBtn"
             onClick={handleAddCriterion}
             aria-label="완료 조건 추가"
           >
-            <PlusIcon />
-          </Button>
+            <PlusIcon className="size-3.5" />
+          </button>
         </div>
       </div>
 
-      <Separator />
+      <hr className="tf-cdDivider" />
 
-      <div className="flex flex-col gap-2">
-        <Label>
+      <div className="tf-cdField">
+        <span className="tf-cdLabel">
           Todo ({card.todos.filter((todo) => todo.done).length}/{card.todos.length})
-        </Label>
+        </span>
         {card.todos.map((todo: TodoItem) => (
-          <label key={todo.id} className="flex items-center gap-2 text-sm">
+          <label key={todo.id} className="tf-cdTodoRow">
             <input
               type="checkbox"
               checked={todo.done}
               onChange={(e) => onToggleTodo(todo.id, e.target.checked)}
-              className="size-4 rounded border-input"
             />
-            <span className={todo.done ? "flex-1 text-muted-foreground line-through" : "flex-1"}>
+            <span className={todo.done ? "tf-cdTodoText tf-cdTodoDone" : "tf-cdTodoText"}>
               {todo.title}
             </span>
-            <Button
-              variant="ghost"
-              size="icon-xs"
+            <button
+              type="button"
+              className="tf-cdIconBtn"
               onClick={() => onDeleteTodo(todo.id)}
               aria-label="Todo 삭제"
             >
-              <TrashIcon />
-            </Button>
+              <TrashIcon className="size-3" />
+            </button>
           </label>
         ))}
-        <div className="flex gap-2">
-          <Input
+        <div className="tf-cdAddRow">
+          <input
+            className="tf-cdInput"
             value={newTodo}
             onChange={(e) => setNewTodo(e.target.value)}
             placeholder="Todo 추가"
@@ -190,27 +174,25 @@ export function CardDetailPanel({
               if (e.key === "Enter") handleAddTodo();
             }}
           />
-          <Button variant="outline" size="icon-sm" onClick={handleAddTodo} aria-label="Todo 추가">
-            <PlusIcon />
-          </Button>
+          <button type="button" className="tf-cdAddBtn" onClick={handleAddTodo} aria-label="Todo 추가">
+            <PlusIcon className="size-3.5" />
+          </button>
         </div>
       </div>
 
-      <Separator />
+      <hr className="tf-cdDivider" />
 
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="card-retrospective">회고</Label>
-        <Textarea
-          id="card-retrospective"
+      <div className="tf-cdField">
+        <span className="tf-cdLabel">회고</span>
+        <textarea
+          className="tf-cdTextarea"
           value={card.retrospective ?? ""}
           onChange={(e) => onUpdateCard({ retrospective: e.target.value || null })}
           placeholder="작업을 마친 뒤 기록을 남겨 보세요."
         />
       </div>
 
-      <div className="rounded-lg border border-dashed border-border p-3 text-xs text-muted-foreground">
-        AI 작업 패널은 로드맵 2단계(AI 연결)에서 이 카드에 연결됩니다.
-      </div>
+      <AiTaskPanel key={card.id} projectId={projectId} cardId={card.id} />
     </div>
   );
 }

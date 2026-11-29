@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import Link from "next/link";
-import { ArrowLeftIcon, PlusIcon } from "lucide-react";
+import { FileUpIcon, PlusIcon } from "lucide-react";
 import { toast } from "sonner";
 
-import { Button } from "@/components/ui/button";
+import { AppShell } from "@/components/shell/app-shell";
 import { CardDetailPanel } from "./card-detail-panel";
 import { CreateCardDialog } from "./create-card-dialog";
+import { DesignExplorer } from "./design-explorer";
+import { ImportDocDialog } from "./import-doc-dialog";
 import { ProjectCanvas } from "./project-canvas";
 import type { Card, CardConnection, ProjectMeta } from "@/types/project";
 
@@ -32,10 +33,12 @@ type CardPatch = Partial<
 
 export function WorkspaceShell({
   project,
+  projects,
   initialCards,
   initialConnections,
 }: {
   project: ProjectMeta;
+  projects: ProjectMeta[];
   initialCards: Card[];
   initialConnections: CardConnection[];
 }) {
@@ -43,8 +46,10 @@ export function WorkspaceShell({
   const [connections, setConnections] = useState(initialConnections);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
 
   const selectedCard = cards.find((card) => card.id === selectedCardId) ?? null;
+  const doneCount = cards.filter((card) => card.status === "done").length;
 
   const replaceCard = useCallback((updated: Card) => {
     setCards((prev) => prev.map((card) => (card.id === updated.id ? updated : card)));
@@ -174,40 +179,72 @@ export function WorkspaceShell({
     [handleUpdateCard],
   );
 
-  return (
-    <div className="flex h-dvh flex-col">
-      <header className="flex items-center justify-between border-b border-border px-4 py-3">
-        <div className="flex items-center gap-3">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            render={<Link href="/" aria-label="대시보드로" />}
-          >
-            <ArrowLeftIcon />
-          </Button>
-          <div>
-            <h1 className="font-heading text-sm font-medium">{project.name}</h1>
-            <p className="line-clamp-1 text-xs text-muted-foreground">
-              {project.goal || "목표가 아직 입력되지 않았습니다."}
-            </p>
-          </div>
-        </div>
-        <Button size="sm" onClick={() => setCreateOpen(true)}>
-          <PlusIcon data-icon="inline-start" />새 카드
-        </Button>
-      </header>
+  const handleImportCards = useCallback((imported: Card[]) => {
+    setCards((prev) => [...prev, ...imported]);
+    toast.success(`${imported.length}개 카드를 추가했습니다.`);
+  }, []);
 
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_320px]">
-        <ProjectCanvas
-          cards={cards}
-          connections={connections}
-          selectedCardId={selectedCardId}
-          onSelectCard={setSelectedCardId}
-          onMoveCard={handleMoveCard}
-          onConnectCards={handleConnectCards}
-        />
-        <aside className="min-h-0 border-l border-border">
+  return (
+    <AppShell
+      projects={projects}
+      activeProjectId={project.id}
+      crumb={`PROJECTS / ${project.name.toUpperCase()} / DESIGN`}
+      title={`${project.name} 설계`}
+      topbarAction={
+        <div className="flex items-center gap-2">
+          <button type="button" className="tf-btn" onClick={() => setImportOpen(true)}>
+            <FileUpIcon className="size-3.5" />
+            문서로 카드 생성
+          </button>
+          <button type="button" className="tf-btn tf-btnDark" onClick={() => setCreateOpen(true)}>
+            <PlusIcon className="size-3.5" />새 카드
+          </button>
+        </div>
+      }
+    >
+      <section className="tf-workspace-project">
+        <DesignExplorer cards={cards} selectedCardId={selectedCardId} onSelectCard={setSelectedCardId} />
+
+        <section className="tf-center">
+          <div className="tf-centerHead">
+            <div>
+              <h1>카드 다이어그램</h1>
+              <p>{project.goal || "목표가 아직 입력되지 않았습니다."}</p>
+            </div>
+            <div className="tf-summary">
+              <div>
+                <b>{cards.length}</b>카드
+              </div>
+              <div>
+                <b>{doneCount}</b>완료
+              </div>
+            </div>
+          </div>
+          <div className="tf-canvasFlow">
+            <ProjectCanvas
+              cards={cards}
+              connections={connections}
+              selectedCardId={selectedCardId}
+              onSelectCard={setSelectedCardId}
+              onMoveCard={handleMoveCard}
+              onConnectCards={handleConnectCards}
+            />
+          </div>
+          <div className="tf-centerFooter">
+            <span>카드를 클릭해 우측에서 상세 정보를 확인하세요.</span>
+            <div className="tf-legend">
+              <span>
+                <i className="tf-legendDot" />
+                카드 연결
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <aside className="tf-right">
+          <div className="tf-rightHead">카드 상세</div>
           <CardDetailPanel
+            projectId={project.id}
             card={selectedCard}
             onUpdateCard={(patch) => selectedCard && handleUpdateCard(selectedCard.id, patch)}
             onDeleteCard={() => selectedCard && handleDeleteCard(selectedCard.id)}
@@ -218,9 +255,16 @@ export function WorkspaceShell({
             onDeleteTodo={(todoId) => selectedCard && handleDeleteTodo(selectedCard.id, todoId)}
           />
         </aside>
-      </div>
+      </section>
 
       <CreateCardDialog open={createOpen} onOpenChange={setCreateOpen} onCreate={handleCreateCard} />
-    </div>
+      <ImportDocDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        projectId={project.id}
+        cardCount={cards.length}
+        onImported={handleImportCards}
+      />
+    </AppShell>
   );
 }

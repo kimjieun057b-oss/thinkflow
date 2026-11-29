@@ -133,6 +133,36 @@ export async function createProject(input: {
   return meta;
 }
 
+/**
+ * 다른 컴퓨터에서 git clone 등으로 받아온 프로젝트 폴더를 이 컴퓨터의 registry에
+ * 등록한다. createProject와 달리 파일을 새로 쓰지 않는다 — 폴더에 이미 있는
+ * project.json을 그대로 신뢰하고, 그 안의 id를 registry id로 그대로 사용해야
+ * (project.json.id와 registry id가 어긋나면 이후 모든 /api/bridge/projects/[id]
+ * 호출이 project.json 쪽 id를 기준으로 나가므로 바로 깨진다) 두 값이 계속 일치한다.
+ */
+export async function importProject(rawRootPath: string): Promise<ProjectMeta> {
+  assertAbsoluteRootPath(rawRootPath);
+  const rootPath = path.resolve(rawRootPath);
+
+  const meta = await readProjectMeta(rootPath);
+  if (!meta) {
+    throw new Error(
+      "해당 폴더에서 project.json을 찾을 수 없습니다. ThinkFlow 프로젝트 폴더 경로가 맞는지 확인해 주세요.",
+    );
+  }
+
+  const entries = await readRegistry();
+  if (entries.some((entry) => entry.rootPath === rootPath)) {
+    throw new Error("이미 등록된 프로젝트 경로입니다.");
+  }
+  if (entries.some((entry) => entry.id === meta.id)) {
+    throw new Error("이미 등록된 프로젝트입니다. (같은 프로젝트가 다른 경로로 이미 등록되어 있어요)");
+  }
+
+  await addRegistryEntry({ id: meta.id, rootPath, createdAt: now() });
+  return meta;
+}
+
 export async function updateProject(
   projectId: string,
   patch: Partial<Pick<ProjectMeta, "name" | "goal">>,
@@ -169,6 +199,18 @@ export async function getCards(projectId: string): Promise<Card[] | null> {
   return readCards(entry.rootPath);
 }
 
+export async function getCard(projectId: string, cardId: string): Promise<Card | null> {
+  const cards = await getCards(projectId);
+  if (!cards) return null;
+  return cards.find((c) => c.id === cardId) ?? null;
+}
+
+/** Resolves a project's local root folder. Used by the Claude Code bridge to scope CLI execution. */
+export async function getProjectRootPath(projectId: string): Promise<string | null> {
+  const entry = await getRegistryEntry(projectId);
+  return entry?.rootPath ?? null;
+}
+
 export async function createCard(
   projectId: string,
   input: { title: string; description: string; position: { x: number; y: number } },
@@ -197,6 +239,48 @@ export async function createCard(
   await writeCards(entry.rootPath, cards);
   await touchProject(entry.rootPath);
   return card;
+}
+
+/**
+ * 여러 카드를 한 번의 read-modify-write로 생성한다 (문서 분석 제안 승인 등).
+ * 단일 createCard를 N번 호출하면 각 호출이 독립적으로 cards.json을
+ * 읽고-쓰기 때문에 동시 요청 시 먼저 쓴 카드가 덮어써질 수 있어, 배치 전체를
+ * 하나의 read→write로 처리한다.
+ */
+export async function createCards(
+  projectId: string,
+  inputs: {
+    title: string;
+    description: string;
+    completionCriteria: string[];
+    todos: string[];
+    position: { x: number; y: number };
+    relatedDocPaths: string[];
+  }[],
+): Promise<Card[] | null> {
+  const entry = await getRegistryEntry(projectId);
+  if (!entry) return null;
+
+  const cards = await readCards(entry.rootPath);
+  const timestamp = now();
+  const created: Card[] = inputs.map((input) => ({
+    id: randomUUID(),
+    title: input.title,
+    description: input.description,
+    completionCriteria: input.completionCriteria,
+    todos: input.todos.map((title) => ({ id: randomUUID(), title, done: false })),
+    status: "not_started",
+    progress: 0,
+    relatedDocPaths: input.relatedDocPaths,
+    retrospective: null,
+    position: input.position,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  }));
+
+  await writeCards(entry.rootPath, [...cards, ...created]);
+  await touchProject(entry.rootPath);
+  return created;
 }
 
 export async function updateCard(

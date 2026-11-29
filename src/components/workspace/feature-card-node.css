@@ -1,0 +1,76 @@
+.tf-featureCard {
+  display: block;
+  width: 190px;
+  border-radius: 9px;
+  box-shadow: var(--tf-shadow);
+  background: var(--tf-white);
+  border: 1px solid #e4e2f0;
+  padding: 11px 12px;
+  transition: 0.15s;
+  cursor: pointer;
+  text-align: left;
+}
+.tf-featureCard:hover {
+  border-color: #c3b8ec;
+}
+.tf-featureCardSelected {
+  border: 1.7px solid var(--tf-lav);
+  box-shadow: 0 0 0 3px rgba(111, 97, 201, 0.12);
+}
+.tf-featureCard.tf-cardStatus-in_progress {
+  border-left: 3px solid var(--color-info);
+}
+.tf-featureCard.tf-cardStatus-blocked {
+  border-color: var(--color-warning);
+}
+
+.tf-featureCard .tf-nodeKicker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.tf-featureCard.tf-cardStatus-not_started .tf-nodeKicker {
+  color: var(--color-pending);
+}
+.tf-featureCard.tf-cardStatus-in_progress .tf-nodeKicker {
+  color: var(--color-info);
+}
+.tf-featureCard.tf-cardStatus-done .tf-nodeKicker {
+  color: var(--color-success);
+}
+.tf-featureCard.tf-cardStatus-blocked .tf-nodeKicker {
+  color: var(--color-warning);
+}
+
+.tf-cardMeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 7px;
+}
+.tf-cardMeta span {
+  font-size: 8px;
+  color: var(--tf-muted);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.tf-cardBar {
+  flex: 1;
+  height: 3px;
+  border-radius: 2px;
+  background: #eeecf6;
+  overflow: hidden;
+}
+.tf-cardBarFill {
+  height: 100%;
+  background: var(--tf-lav);
+  border-radius: 2px;
+}
+.tf-cardFooterRow {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  font-size: 8px;
+  color: #9d9db0;
+}

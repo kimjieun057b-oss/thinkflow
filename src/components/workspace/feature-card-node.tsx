@@ -2,11 +2,10 @@
 
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 
-import { Badge } from "@/components/ui/badge";
-import { Progress } from "@/components/ui/progress";
-import { CARD_STATUS_BADGE_VARIANT, CARD_STATUS_LABEL } from "@/constants/card";
+import { CARD_STATUS_LABEL } from "@/constants/card";
 import { cn } from "@/lib/utils";
 import type { Card } from "@/types/project";
+import "./feature-card-node.css";
 
 export type FeatureCardNodeType = Node<{ card: Card }, "featureCard">;
 
@@ -17,36 +16,28 @@ export function FeatureCardNode({ data, selected }: NodeProps<FeatureCardNodeTyp
   return (
     <div
       className={cn(
-        "w-[280px] rounded-xl bg-card p-3 text-sm ring-1 ring-foreground/10 transition-shadow",
-        selected && "shadow-md ring-[3px] ring-ring/50",
-        card.status === "in_progress" && "border-l-2 border-l-info",
-        card.status === "blocked" && "ring-warning/40",
+        "tf-featureCard",
+        `tf-cardStatus-${card.status}`,
+        selected && "tf-featureCardSelected",
       )}
     >
-      <Handle type="target" position={Position.Left} className="!size-2 !bg-muted-foreground" />
-      <Handle type="source" position={Position.Right} className="!size-2 !bg-muted-foreground" />
+      <Handle type="target" position={Position.Left} style={{ background: "#c9c3e6" }} className="!size-2 !border-0" />
+      <Handle type="source" position={Position.Right} style={{ background: "#c9c3e6" }} className="!size-2 !border-0" />
 
-      <div className="flex items-start justify-between gap-2">
-        <span className="line-clamp-2 font-heading text-base font-medium">{card.title}</span>
-        <Badge variant={CARD_STATUS_BADGE_VARIANT[card.status]} className="shrink-0">
-          {CARD_STATUS_LABEL[card.status]}
-        </Badge>
+      <div className="tf-nodeKicker">
+        <span>{CARD_STATUS_LABEL[card.status]}</span>
+        {card.completionCriteria.length > 0 && <span>조건 {card.completionCriteria.length}</span>}
+      </div>
+      <div className="tf-nodeTitle line-clamp-2">{card.title}</div>
+
+      <div className="tf-cardMeta">
+        <span>{card.todos.length > 0 ? `${doneTodos}/${card.todos.length} 완료` : "Todo 없음"}</span>
+        <div className="tf-cardBar">
+          <div className="tf-cardBarFill" style={{ width: `${card.progress}%` }} />
+        </div>
       </div>
 
-      <div className="mt-2 flex items-center gap-2">
-        <span className="shrink-0 text-xs text-muted-foreground">
-          {card.todos.length > 0 ? `${doneTodos}/${card.todos.length} 완료` : "Todo 없음"}
-        </span>
-        <Progress value={card.progress} className="flex-1" />
-      </div>
-
-      {card.completionCriteria.length > 0 && (
-        <Badge variant="outline" className="mt-2">
-          완료 조건 {card.completionCriteria.length}
-        </Badge>
-      )}
-
-      <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground">
+      <div className="tf-cardFooterRow">
         <span>문서 {card.relatedDocPaths.length}개</span>
         <span>{new Date(card.updatedAt).toLocaleDateString("ko-KR")}</span>
       </div>

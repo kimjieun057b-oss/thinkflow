@@ -13,6 +13,22 @@ export const createCardSchema = z.object({
   position: positionSchema.default({ x: 0, y: 0 }),
 });
 
+export const createCardsBatchSchema = z.object({
+  cards: z
+    .array(
+      z.object({
+        title: z.string().trim().min(1, "카드 제목을 입력해 주세요.").max(200),
+        description: z.string().trim().max(5000).default(""),
+        completionCriteria: z.array(z.string().trim().min(1).max(300)).max(20).default([]),
+        todos: z.array(z.string().trim().min(1).max(300)).max(30).default([]),
+        position: positionSchema,
+        relatedDocPaths: z.array(z.string().trim().min(1)).max(5).default([]),
+      }),
+    )
+    .min(1, "생성할 카드가 1개 이상 필요합니다.")
+    .max(40),
+});
+
 export const updateCardSchema = z
   .object({
     title: z.string().trim().min(1).max(200).optional(),

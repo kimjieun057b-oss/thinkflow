@@ -46,6 +46,26 @@ export function resolveDocsDir(rootPath: string): string {
   return path.join(path.resolve(rootPath), "docs");
 }
 
+/**
+ * 업로드된 문서 파일명을 `docs/` 하위의 안전한 경로로 해석한다. 경로 구분자가
+ * 섞인 파일명(예: "../../etc/passwd")은 베이스네임만 남기고, 그래도 docsDir을
+ * 벗어나면 거부한다 (resolveProjectFile과 동일한 이탈 차단 패턴).
+ */
+export function resolveDocFile(rootPath: string, fileName: string): string {
+  const docsDir = resolveDocsDir(rootPath);
+  const safeName = path.basename(fileName);
+  const target = path.resolve(docsDir, safeName);
+  const relative = path.relative(docsDir, target);
+  if (!safeName || relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw new UnsafeProjectPathError();
+  }
+  return target;
+}
+
 export function resolveThinkflowDir(rootPath: string): string {
   return path.join(path.resolve(rootPath), ".thinkflow");
+}
+
+export function resolveTasksFile(rootPath: string): string {
+  return path.join(resolveThinkflowDir(rootPath), "logs", "tasks.json");
 }

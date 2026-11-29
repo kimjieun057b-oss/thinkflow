@@ -2,7 +2,7 @@
 
 이 문서는 `../PRD.md`(2026.11.23 개정안)의 요구사항을 기반으로, 이 코드베이스에서 작업할 때 지켜야 할 규칙을 정리한 것이다. 상세 규칙은 [.claude/rules/](.claude/rules/) 디렉터리를 참고한다.
 
-> **진행 상태**: 이전 방향(Supabase + Cloudflare Workers AI 기반 "AI 시스템 설계 코파일럿") 코드는 전부 제거하고, 이 CLAUDE.md가 설명하는 로컬 우선 방향으로 `src/`를 다시 구축했다. 로드맵 1단계(설계 MVP)까지 구현되어 있다 — 프로젝트 생성/목록, 다이어그램 캔버스, 기능 카드 CRUD, Todo, 카드 간 연결이 로컬 JSON 파일에 저장된다. 2단계(AI 연결) 이후인 Claude Code CLI 호출, MCP 도구, RAG는 아직 없다. 이전 방향의 문서는 `.claude/rules/legacy/`(로컬 전용, git 미추적)와 `../legacy/`(PRD.legacy.md, API.legacy.md, HARNESS_GUIDE.legacy.md, CLAUDE.legacy.md)에 참고용으로 보관되어 있다.
+> **진행 상태**: 이전 방향(Supabase + Cloudflare Workers AI 기반 "AI 시스템 설계 코파일럿") 코드는 전부 제거하고, 이 CLAUDE.md가 설명하는 로컬 우선 방향으로 `src/`를 다시 구축했다. 로드맵 1단계(설계 MVP)와 2단계(AI 연결) 1차 구현까지 되어 있다 — 프로젝트 생성/목록, 다이어그램 캔버스, 기능 카드 CRUD, Todo, 카드 간 연결이 로컬 JSON 파일에 저장되고, 카드 상세 패널에서 Claude Code CLI를 호출해 작업 계획(plan)과 승인된 코드 실행(execute)을 요청할 수 있으며 MCP 도구 2개(`get_card_context`, `update_card_status`)가 연결되어 있다. 3단계(RAG)는 아직 없다(의도적으로 보류 — 사용자가 직접 설계할 예정). 이전 방향의 문서는 `.claude/rules/legacy/`(로컬 전용, git 미추적)와 `../legacy/`(PRD.legacy.md, API.legacy.md, HARNESS_GUIDE.legacy.md, CLAUDE.legacy.md)에 참고용으로 보관되어 있다.
 
 ## 제품 한 줄 정의
 
@@ -44,12 +44,13 @@ thinkflow/ (이 저장소)
 │   │   ├── dashboard/                    # 프로젝트 목록 카드
 │   │   └── workspace/                    # 캔버스, 기능 카드 노드, 연결 엣지, 카드 상세 패널
 │   ├── lib/
-│   │   ├── local-store/                  # project.json/cards.json/connections.json 읽기·쓰기, 레지스트리, 경로 검증
-│   │   └── validations/                  # Zod 스키마
+│   │   ├── local-store/                  # project.json/cards.json/connections.json/tasks.json 읽기·쓰기, 레지스트리, 경로 검증
+│   │   ├── validations/                  # Zod 스키마
+│   │   └── claude-code/                  # Claude Code CLI 호출, --mcp-config 생성, Task 오케스트레이션 (구현됨)
+│   ├── mcp/server.ts                     # MCP 도구 2개(get_card_context, update_card_status) stdio 서버 (구현됨)
 │   ├── constants/card.ts                 # CardStatus·EdgeType 라벨/배지 매핑
-│   └── types/project.ts                  # Card, TodoItem, CardConnection, ProjectMeta 등
-├── (예정) src/mcp/                       # MCP 도구 정의 — Stage 2에서 추가
-├── (예정) src/rag/                       # 문서 수집·chunking·로컬 임베딩·LanceDB — Stage 3에서 추가
+│   └── types/{project,task}.ts           # Card, TodoItem, CardConnection, ProjectMeta, Task 등
+├── (예정) src/rag/                       # 문서 수집·chunking·로컬 임베딩·LanceDB — Stage 3에서 추가 (사용자가 직접 설계 예정)
 └── .claude/rules/
 ```
 
@@ -90,3 +91,4 @@ thinkflow/ (이 저장소)
 - MVP 범위는 `PRD.md` 9장(기능 우선순위 F-01~F-11, P0/P1/P2/P3)을 따른다. P1 이후 항목을 임의로 먼저 구현하지 않는다.
 - 새 기능을 추가하기 전에 `.claude/rules/` 문서 중 관련 항목을 먼저 확인한다.
 - 이전 방향(Supabase 기반) 코드를 참고할 때는 `../legacy/PRD.legacy.md`, `../legacy/API.legacy.md`를 기준으로 하되, 신규 기능은 이 문서와 `../PRD.md` 기준으로 작성한다.
+- 의미 있는 작업(기능 구현, 오류 수정, 방향 전환, 막혔다가 해결한 문제 등)을 마치면 [docs/HISTORY.md](docs/HISTORY.md)에 회고 항목을 추가한다 — 형식은 그 문서 상단의 "기록 방식" 참고. 코드 diff는 git이 남기지만, 무엇에 막혔고 왜 그렇게 해결했는지는 거기에만 남는다.

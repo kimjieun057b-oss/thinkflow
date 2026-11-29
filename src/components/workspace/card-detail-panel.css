@@ -1,0 +1,217 @@
+.tf-cd {
+  height: 100%;
+  overflow-y: auto;
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 11px;
+  color: var(--tf-ink);
+}
+.tf-cdEmpty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 24px;
+  color: var(--tf-muted);
+  font-size: 11px;
+}
+
+.tf-cdRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tf-cdTitleInput {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--tf-ink);
+  padding: 2px 0;
+  outline: none;
+  border-bottom: 1.5px solid transparent;
+}
+.tf-cdTitleInput:focus {
+  border-bottom-color: var(--tf-lav);
+}
+
+.tf-cdField {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.tf-cdLabel {
+  font-size: 9px;
+  color: #a6a6ba;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+}
+.tf-cdSelect,
+.tf-cdInput,
+.tf-cdTextarea {
+  width: 100%;
+  border: 1px solid var(--tf-line);
+  border-radius: 7px;
+  padding: 7px 8px;
+  font-size: 11px;
+  color: var(--tf-ink);
+  background: var(--tf-white);
+  outline: none;
+  font-family: inherit;
+}
+.tf-cdSelect:focus,
+.tf-cdInput:focus,
+.tf-cdTextarea:focus {
+  border-color: var(--tf-lav);
+}
+.tf-cdTextarea {
+  resize: vertical;
+  min-height: 60px;
+  line-height: 1.55;
+}
+
+.tf-cdDivider {
+  border: 0;
+  border-top: 1px solid var(--tf-line);
+  margin: 0;
+}
+
+.tf-cdPillRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tf-cdPill {
+  flex: 1;
+  min-width: 0;
+  display: block;
+  font-size: 10px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: var(--tf-lav-soft);
+  color: var(--tf-lav-ink);
+  border: 1px solid #e1dbf6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tf-cdAddRow {
+  display: flex;
+  gap: 6px;
+}
+.tf-cdAddBtn {
+  border: 1px dashed #d4d1e6;
+  background: transparent;
+  color: #837f99;
+  border-radius: 7px;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.tf-cdAddBtn:hover {
+  background: var(--tf-lav-soft);
+  color: var(--tf-lav-ink);
+}
+
+.tf-cdIconBtn {
+  border: 0;
+  background: transparent;
+  color: #a6a6ba;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+.tf-cdIconBtn:hover {
+  background: #f8f7fc;
+  color: #6d6d82;
+}
+.tf-cdDeleteBtn {
+  border: 0;
+  background: rgba(214, 68, 68, 0.08);
+  color: #c0394a;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.tf-cdDeleteBtn:hover {
+  background: rgba(214, 68, 68, 0.16);
+}
+
+.tf-cdTodoRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+.tf-cdTodoRow input[type="checkbox"] {
+  width: 13px;
+  height: 13px;
+  accent-color: var(--tf-lav);
+  flex-shrink: 0;
+}
+.tf-cdTodoText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tf-cdTodoDone {
+  color: var(--tf-muted);
+  text-decoration: line-through;
+}
+
+.tf-cdAi {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--tf-line);
+  border-radius: 9px;
+  padding: 11px;
+  font-size: 10px;
+}
+.tf-cdAiHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--tf-ink);
+}
+.tf-cdAiResult {
+  border-radius: 7px;
+  background: #f9f9fc;
+  padding: 8px 9px;
+  white-space: pre-wrap;
+  color: #6d6d82;
+}
+.tf-cdAiRunning {
+  color: var(--tf-sky-ink);
+}
+.tf-cdAiError {
+  color: #c0394a;
+}
+.tf-cdAiNote {
+  font-size: 9px;
+  color: var(--tf-muted);
+  line-height: 1.6;
+}
