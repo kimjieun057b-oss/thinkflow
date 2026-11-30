@@ -1,10 +1,11 @@
-import { promises as fs } from "node:fs";
+import { promises as fs, type Dirent } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 
 import {
   assertAbsoluteRootPath,
+  PROJECTS_BASE_DIR,
   resolveDocsDir,
   resolveProjectFile,
   resolveThinkflowDir,
@@ -20,6 +21,7 @@ import type {
   CardConnection,
   ConnectionEdgeType,
   ProjectMeta,
+  ProjectScanCandidate,
   TodoItem,
 } from "@/types/project";
 
@@ -133,13 +135,8 @@ export async function createProject(input: {
   return meta;
 }
 
-/**
- * 다른 컴퓨터에서 git clone 등으로 받아온 프로젝트 폴더를 이 컴퓨터의 registry에
- * 등록한다. createProject와 달리 파일을 새로 쓰지 않는다 — 폴더에 이미 있는
- * project.json을 그대로 신뢰하고, 그 안의 id를 registry id로 그대로 사용해야
- * (project.json.id와 registry id가 어긋나면 이후 모든 /api/bridge/projects/[id]
- * 호출이 project.json 쪽 id를 기준으로 나가므로 바로 깨진다) 두 값이 계속 일치한다.
- */
+// git clone 등으로 받아온 프로젝트 폴더를 registry에 등록한다. project.json의 id를
+// 그대로 registry id로 사용해야 둘이 어긋나지 않는다.
 export async function importProject(rawRootPath: string): Promise<ProjectMeta> {
   assertAbsoluteRootPath(rawRootPath);
   const rootPath = path.resolve(rawRootPath);
@@ -159,8 +156,55 @@ export async function importProject(rawRootPath: string): Promise<ProjectMeta> {
     throw new Error("이미 등록된 프로젝트입니다. (같은 프로젝트가 다른 경로로 이미 등록되어 있어요)");
   }
 
+  // 폴더가 다른 컴퓨터로 옮겨졌다면 project.json의 rootPath를 현재 위치로 맞춰 다시 쓴다.
+  const synced: ProjectMeta = meta.rootPath === rootPath ? meta : { ...meta, rootPath };
+  if (synced !== meta) {
+    await writeProjectMeta(rootPath, synced);
+  }
+
   await addRegistryEntry({ id: meta.id, rootPath, createdAt: now() });
-  return meta;
+  return synced;
+}
+
+// 기준 폴더 바로 아래의 하위 폴더들을 훑어 project.json이 있는 폴더를 찾는다.
+// 이미 등록된 폴더도 alreadyRegistered로 표시해 목록에 포함한다.
+export async function scanForProjects(rawBaseDir?: string): Promise<{
+  baseDir: string;
+  candidates: ProjectScanCandidate[];
+}> {
+  const trimmed = rawBaseDir?.trim();
+  if (trimmed) assertAbsoluteRootPath(trimmed);
+  const baseDir = path.resolve(trimmed || PROJECTS_BASE_DIR);
+
+  let entries: Dirent[];
+  try {
+    entries = await fs.readdir(baseDir, { withFileTypes: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return { baseDir, candidates: [] };
+    }
+    throw error;
+  }
+
+  const registry = await readRegistry();
+  const registeredPaths = new Set(registry.map((entry) => entry.rootPath));
+  const registeredIds = new Set(registry.map((entry) => entry.id));
+
+  const candidates: ProjectScanCandidate[] = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const rootPath = path.join(baseDir, entry.name);
+    const meta = await readProjectMeta(rootPath);
+    if (!meta) continue;
+    candidates.push({
+      rootPath,
+      meta,
+      alreadyRegistered: registeredPaths.has(rootPath) || registeredIds.has(meta.id),
+    });
+  }
+
+  candidates.sort((a, b) => b.meta.updatedAt.localeCompare(a.meta.updatedAt));
+  return { baseDir, candidates };
 }
 
 export async function updateProject(
@@ -181,6 +225,31 @@ export async function updateProject(
 /** Un-registers the project. Local files under rootPath are left untouched (PRD local-first principle). */
 export async function deleteProjectEntry(projectId: string): Promise<boolean> {
   return removeRegistryEntry(projectId);
+}
+
+// 내보내기 파일(.json)에서 읽은 카드/연결을 새 프로젝트에 그대로 옮겨 쓴다. 이미 만들어진
+// 빈 프로젝트(cards.json=[], connections.json=[])에만 쓰는 함수라 기존 데이터를 읽어
+// 합치지 않고 통째로 덮어쓴다 — createCards와 달리 id·status·progress 등을 보존한다.
+export async function restoreProjectCardsAndConnections(
+  projectId: string,
+  cards: Card[],
+  connections: CardConnection[],
+): Promise<{ cards: Card[]; connections: CardConnection[] } | null> {
+  const entry = await getRegistryEntry(projectId);
+  if (!entry) return null;
+
+  const cardIds = new Set(cards.map((card) => card.id));
+  const validConnections = connections.filter(
+    (conn) =>
+      conn.sourceCardId !== conn.targetCardId &&
+      cardIds.has(conn.sourceCardId) &&
+      cardIds.has(conn.targetCardId),
+  );
+
+  await writeCards(entry.rootPath, cards);
+  await writeConnections(entry.rootPath, validConnections);
+  await touchProject(entry.rootPath);
+  return { cards, connections: validConnections };
 }
 
 // ---- cards.json --------------------------------------------------------
@@ -241,12 +310,7 @@ export async function createCard(
   return card;
 }
 
-/**
- * 여러 카드를 한 번의 read-modify-write로 생성한다 (문서 분석 제안 승인 등).
- * 단일 createCard를 N번 호출하면 각 호출이 독립적으로 cards.json을
- * 읽고-쓰기 때문에 동시 요청 시 먼저 쓴 카드가 덮어써질 수 있어, 배치 전체를
- * 하나의 read→write로 처리한다.
- */
+// 여러 카드를 한 번의 read-modify-write로 생성해 동시 저장 시 덮어쓰기를 방지한다.
 export async function createCards(
   projectId: string,
   inputs: {
@@ -307,6 +371,33 @@ export async function updateCard(
   await writeCards(entry.rootPath, cards);
   await touchProject(entry.rootPath);
   return updated;
+}
+
+/**
+ * 여러 카드의 위치를 한 번의 read-modify-write로 갱신한다 (자동 정렬 등으로 다수의
+ * 카드를 한꺼번에 옮길 때). createCards/createConnections와 같은 이유로 batch 전용
+ * 함수를 둔다.
+ */
+export async function updateCardPositions(
+  projectId: string,
+  positions: { cardId: string; position: { x: number; y: number } }[],
+): Promise<Card[] | null> {
+  const entry = await getRegistryEntry(projectId);
+  if (!entry) return null;
+
+  const cards = await readCards(entry.rootPath);
+  const positionByCardId = new Map(positions.map((p) => [p.cardId, p.position]));
+  const timestamp = now();
+
+  const updatedCards = cards.map((card) => {
+    const position = positionByCardId.get(card.id);
+    if (!position) return card;
+    return { ...card, position, updatedAt: timestamp };
+  });
+
+  await writeCards(entry.rootPath, updatedCards);
+  await touchProject(entry.rootPath);
+  return updatedCards.filter((card) => positionByCardId.has(card.id));
 }
 
 export async function deleteCard(projectId: string, cardId: string): Promise<boolean> {
@@ -439,6 +530,39 @@ export async function createConnection(
   await writeConnections(entry.rootPath, connections);
   await touchProject(entry.rootPath);
   return connection;
+}
+
+/**
+ * 여러 연결을 한 번의 read-modify-write로 생성한다 (문서 분석이 제안한 연결을 일괄
+ * 승인할 때 등). createCards와 같은 이유로 batch 전용 함수를 둔다 — 단일
+ * createConnection을 반복 호출하면 각 호출이 connections.json을 독립적으로
+ * 읽고 쓰기 때문에 동시 요청 시 먼저 쓴 연결이 덮어써질 수 있다.
+ * 존재하지 않는 카드를 가리키거나 자기 자신을 가리키는 입력은 조용히 걸러낸다.
+ */
+export async function createConnections(
+  projectId: string,
+  inputs: { sourceCardId: string; targetCardId: string; edgeType: ConnectionEdgeType }[],
+): Promise<CardConnection[] | null> {
+  const entry = await getRegistryEntry(projectId);
+  if (!entry) return null;
+
+  const cards = await readCards(entry.rootPath);
+  const cardIds = new Set(cards.map((c) => c.id));
+
+  const valid = inputs.filter(
+    (input) =>
+      input.sourceCardId !== input.targetCardId &&
+      cardIds.has(input.sourceCardId) &&
+      cardIds.has(input.targetCardId),
+  );
+  if (valid.length === 0) return [];
+
+  const connections = await readConnections(entry.rootPath);
+  const created: CardConnection[] = valid.map((input) => ({ id: randomUUID(), ...input }));
+
+  await writeConnections(entry.rootPath, [...connections, ...created]);
+  await touchProject(entry.rootPath);
+  return created;
 }
 
 export async function deleteConnection(

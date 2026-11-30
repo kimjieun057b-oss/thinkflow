@@ -9,7 +9,6 @@ export const CARD_STATUS_LABEL: Record<CardStatus, string> = {
   blocked: "보류",
 };
 
-// design_system.md §6.4 — 카드 상태 배지 매핑
 export const CARD_STATUS_BADGE_VARIANT: Record<
   CardStatus,
   "secondary" | "info" | "success" | "warning"

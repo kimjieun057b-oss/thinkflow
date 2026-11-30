@@ -1,0 +1,18 @@
+.tf-edgeDeleteBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid #e4e2f0;
+  background: var(--tf-white);
+  box-shadow: var(--tf-shadow);
+  color: #9d9db0;
+  cursor: pointer;
+  pointer-events: all;
+}
+.tf-edgeDeleteBtn:hover {
+  border-color: var(--color-destructive);
+  color: var(--color-destructive);
+}

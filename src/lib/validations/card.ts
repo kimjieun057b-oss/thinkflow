@@ -29,6 +29,13 @@ export const createCardsBatchSchema = z.object({
     .max(40),
 });
 
+export const updateCardPositionsSchema = z.object({
+  positions: z
+    .array(z.object({ cardId: z.string().min(1), position: positionSchema }))
+    .min(1, "변경할 카드 위치가 1개 이상 필요합니다.")
+    .max(200),
+});
+
 export const updateCardSchema = z
   .object({
     title: z.string().trim().min(1).max(200).optional(),

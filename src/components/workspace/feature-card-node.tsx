@@ -21,8 +21,8 @@ export function FeatureCardNode({ data, selected }: NodeProps<FeatureCardNodeTyp
         selected && "tf-featureCardSelected",
       )}
     >
-      <Handle type="target" position={Position.Left} style={{ background: "#c9c3e6" }} className="!size-2 !border-0" />
-      <Handle type="source" position={Position.Right} style={{ background: "#c9c3e6" }} className="!size-2 !border-0" />
+      <Handle type="target" position={Position.Left} style={{ background: "#c9c3e6" }} className="size-2! border-0!" />
+      <Handle type="source" position={Position.Right} style={{ background: "#c9c3e6" }} className="size-2! border-0!" />
 
       <div className="tf-nodeKicker">
         <span>{CARD_STATUS_LABEL[card.status]}</span>

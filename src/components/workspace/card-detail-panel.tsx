@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { PlusIcon, TrashIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, PlusIcon, TrashIcon } from "lucide-react";
 
 import { CARD_STATUSES, CARD_STATUS_LABEL } from "@/constants/card";
 import type { Card, CardStatus, TodoItem } from "@/types/project";
@@ -32,6 +32,8 @@ export function CardDetailPanel({
 }) {
   const [newTodo, setNewTodo] = useState("");
   const [newCriterion, setNewCriterion] = useState("");
+  const [criteriaOpen, setCriteriaOpen] = useState(false);
+  const [todosOpen, setTodosOpen] = useState(false);
 
   if (!card) {
     return (
@@ -101,83 +103,115 @@ export function CardDetailPanel({
       <hr className="tf-cdDivider" />
 
       <div className="tf-cdField">
-        <span className="tf-cdLabel">완료 조건</span>
-        {card.completionCriteria.map((criterion, index) => (
-          <div key={`${criterion}-${index}`} className="tf-cdPillRow">
-            <span className="tf-cdPill" title={criterion}>
-              {criterion}
-            </span>
-            <button
-              type="button"
-              className="tf-cdIconBtn"
-              onClick={() => handleRemoveCriterion(index)}
-              aria-label="완료 조건 삭제"
-            >
-              <TrashIcon className="size-3" />
-            </button>
-          </div>
-        ))}
-        <div className="tf-cdAddRow">
-          <input
-            className="tf-cdInput"
-            value={newCriterion}
-            onChange={(e) => setNewCriterion(e.target.value)}
-            placeholder="완료 조건 추가"
-            onKeyDown={(e) => {
-              if (e.key === "Enter") handleAddCriterion();
-            }}
-          />
-          <button
-            type="button"
-            className="tf-cdAddBtn"
-            onClick={handleAddCriterion}
-            aria-label="완료 조건 추가"
-          >
-            <PlusIcon className="size-3.5" />
-          </button>
-        </div>
+        <button
+          type="button"
+          className="tf-cdAccordionHead"
+          onClick={() => setCriteriaOpen((open) => !open)}
+          aria-expanded={criteriaOpen}
+        >
+          {criteriaOpen ? (
+            <ChevronDownIcon className="size-3.5" />
+          ) : (
+            <ChevronRightIcon className="size-3.5" />
+          )}
+          <span className="tf-cdLabel">완료 조건 ({card.completionCriteria.length})</span>
+        </button>
+        {criteriaOpen && (
+          <>
+            {card.completionCriteria.map((criterion, index) => (
+              <div key={`${criterion}-${index}`} className="tf-cdPillRow">
+                <span className="tf-cdPill" title={criterion}>
+                  {criterion}
+                </span>
+                <button
+                  type="button"
+                  className="tf-cdIconBtn"
+                  onClick={() => handleRemoveCriterion(index)}
+                  aria-label="완료 조건 삭제"
+                >
+                  <TrashIcon className="size-3" />
+                </button>
+              </div>
+            ))}
+            <div className="tf-cdAddRow">
+              <input
+                className="tf-cdInput"
+                value={newCriterion}
+                onChange={(e) => setNewCriterion(e.target.value)}
+                placeholder="완료 조건 추가"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") handleAddCriterion();
+                }}
+              />
+              <button
+                type="button"
+                className="tf-cdAddBtn"
+                onClick={handleAddCriterion}
+                aria-label="완료 조건 추가"
+              >
+                <PlusIcon className="size-3.5" />
+              </button>
+            </div>
+          </>
+        )}
       </div>
 
       <hr className="tf-cdDivider" />
 
       <div className="tf-cdField">
-        <span className="tf-cdLabel">
-          Todo ({card.todos.filter((todo) => todo.done).length}/{card.todos.length})
-        </span>
-        {card.todos.map((todo: TodoItem) => (
-          <label key={todo.id} className="tf-cdTodoRow">
-            <input
-              type="checkbox"
-              checked={todo.done}
-              onChange={(e) => onToggleTodo(todo.id, e.target.checked)}
-            />
-            <span className={todo.done ? "tf-cdTodoText tf-cdTodoDone" : "tf-cdTodoText"}>
-              {todo.title}
-            </span>
-            <button
-              type="button"
-              className="tf-cdIconBtn"
-              onClick={() => onDeleteTodo(todo.id)}
-              aria-label="Todo 삭제"
-            >
-              <TrashIcon className="size-3" />
-            </button>
-          </label>
-        ))}
-        <div className="tf-cdAddRow">
-          <input
-            className="tf-cdInput"
-            value={newTodo}
-            onChange={(e) => setNewTodo(e.target.value)}
-            placeholder="Todo 추가"
-            onKeyDown={(e) => {
-              if (e.key === "Enter") handleAddTodo();
-            }}
-          />
-          <button type="button" className="tf-cdAddBtn" onClick={handleAddTodo} aria-label="Todo 추가">
-            <PlusIcon className="size-3.5" />
-          </button>
-        </div>
+        <button
+          type="button"
+          className="tf-cdAccordionHead"
+          onClick={() => setTodosOpen((open) => !open)}
+          aria-expanded={todosOpen}
+        >
+          {todosOpen ? (
+            <ChevronDownIcon className="size-3.5" />
+          ) : (
+            <ChevronRightIcon className="size-3.5" />
+          )}
+          <span className="tf-cdLabel">
+            Todo ({card.todos.filter((todo) => todo.done).length}/{card.todos.length})
+          </span>
+        </button>
+        {todosOpen && (
+          <>
+            {card.todos.map((todo: TodoItem) => (
+              <label key={todo.id} className="tf-cdTodoRow">
+                <input
+                  type="checkbox"
+                  checked={todo.done}
+                  onChange={(e) => onToggleTodo(todo.id, e.target.checked)}
+                />
+                <span className={todo.done ? "tf-cdTodoText tf-cdTodoDone" : "tf-cdTodoText"}>
+                  {todo.title}
+                </span>
+                <button
+                  type="button"
+                  className="tf-cdIconBtn"
+                  onClick={() => onDeleteTodo(todo.id)}
+                  aria-label="Todo 삭제"
+                >
+                  <TrashIcon className="size-3" />
+                </button>
+              </label>
+            ))}
+            <div className="tf-cdAddRow">
+              <input
+                className="tf-cdInput"
+                value={newTodo}
+                onChange={(e) => setNewTodo(e.target.value)}
+                placeholder="Todo 추가"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") handleAddTodo();
+                }}
+              />
+              <button type="button" className="tf-cdAddBtn" onClick={handleAddTodo} aria-label="Todo 추가">
+                <PlusIcon className="size-3.5" />
+              </button>
+            </div>
+          </>
+        )}
       </div>
 
       <hr className="tf-cdDivider" />

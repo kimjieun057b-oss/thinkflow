@@ -8,6 +8,7 @@ import {
   ReactFlowProvider,
   useEdgesState,
   useNodesState,
+  useReactFlow,
   type Connection,
   type NodeMouseHandler,
   type OnConnect,
@@ -19,6 +20,12 @@ import { CardConnectionEdge, type CardConnectionEdgeType } from "./card-connecti
 import { FeatureCardNode, type FeatureCardNodeType } from "./feature-card-node";
 import type { Card, CardConnection } from "@/types/project";
 
+/** 사이드바(PAGE STRUCTURE)에서 항목을 클릭했을 때만 캔버스가 그 카드로 날아가게
+ * 만드는 신호. 캔버스에서 직접 카드를 클릭한 selection과는 구분한다 — 캔버스 안에서
+ * 클릭할 땐 이미 보이는 카드라 강제로 확대/이동하면 오히려 방해가 된다. nonce는
+ * 같은 카드를 다시 클릭해도 effect가 다시 실행되게 하기 위한 값이다. */
+export type FocusRequest = { cardId: string; nonce: number };
+
 const nodeTypes = { featureCard: FeatureCardNode };
 const edgeTypes = { cardConnection: CardConnectionEdge };
 
@@ -26,13 +33,16 @@ function toNode(card: Card): FeatureCardNodeType {
   return { id: card.id, type: "featureCard", position: card.position, data: { card } };
 }
 
-function toEdge(connection: CardConnection): CardConnectionEdgeType {
+function toEdge(
+  connection: CardConnection,
+  onDelete: (connectionId: string) => void,
+): CardConnectionEdgeType {
   return {
     id: connection.id,
     source: connection.sourceCardId,
     target: connection.targetCardId,
     type: "cardConnection",
-    data: { edgeType: connection.edgeType },
+    data: { edgeType: connection.edgeType, onDelete },
   };
 }
 
@@ -43,6 +53,8 @@ function CanvasInner({
   onSelectCard,
   onMoveCard,
   onConnectCards,
+  onDeleteConnection,
+  focusRequest,
 }: {
   cards: Card[];
   connections: CardConnection[];
@@ -50,11 +62,14 @@ function CanvasInner({
   onSelectCard: (cardId: string | null) => void;
   onMoveCard: (cardId: string, position: { x: number; y: number }) => void;
   onConnectCards: (sourceCardId: string, targetCardId: string) => void;
+  onDeleteConnection: (connectionId: string) => void;
+  focusRequest: FocusRequest | null;
 }) {
   const [nodes, setNodes, onNodesChange] = useNodesState<FeatureCardNodeType>(cards.map(toNode));
   const [edges, setEdges, onEdgesChange] = useEdgesState<CardConnectionEdgeType>(
-    connections.map(toEdge),
+    connections.map((connection) => toEdge(connection, onDeleteConnection)),
   );
+  const { fitView } = useReactFlow();
 
   // cards/connections are the source of truth (server-confirmed state);
   // re-sync the canvas whenever the parent's data changes.
@@ -62,8 +77,13 @@ function CanvasInner({
     setNodes(cards.map(toNode));
   }, [cards, setNodes]);
   useEffect(() => {
-    setEdges(connections.map(toEdge));
-  }, [connections, setEdges]);
+    setEdges(connections.map((connection) => toEdge(connection, onDeleteConnection)));
+  }, [connections, onDeleteConnection, setEdges]);
+
+  useEffect(() => {
+    if (!focusRequest) return;
+    void fitView({ nodes: [{ id: focusRequest.cardId }], duration: 450, maxZoom: 1.2, padding: 0.4 });
+  }, [focusRequest, fitView]);
 
   const handleNodeClick = useCallback<NodeMouseHandler>(
     (_event, node) => onSelectCard(node.id),
@@ -124,6 +144,8 @@ export function ProjectCanvas(props: {
   onSelectCard: (cardId: string | null) => void;
   onMoveCard: (cardId: string, position: { x: number; y: number }) => void;
   onConnectCards: (sourceCardId: string, targetCardId: string) => void;
+  onDeleteConnection: (connectionId: string) => void;
+  focusRequest: FocusRequest | null;
 }) {
   return (
     <div className="h-full min-h-0 w-full">

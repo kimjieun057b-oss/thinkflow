@@ -1,15 +1,12 @@
 import os from "node:os";
 import path from "node:path";
 
-/**
- * Local Agent Bridge path rules (see .claude/rules/local-bridge-security.md).
- * Project data never leaves the project's own root folder, and the registry
- * that maps project ids to root folders lives outside any single project
- * (in the user's home directory), never inside the ThinkFlow app repo.
- */
-
+// 프로젝트 데이터는 각자의 루트 폴더 밖으로 나가지 않고, 레지스트리는 홈 디렉터리에 별도 보관한다.
 export const REGISTRY_DIR = path.join(os.homedir(), ".thinkflow");
 export const REGISTRY_FILE = path.join(REGISTRY_DIR, "registry.json");
+
+// 루트 경로를 지정하지 않았을 때 쓰는 기본 프로젝트 폴더.
+export const PROJECTS_BASE_DIR = path.join(os.homedir(), "ThinkFlowProjects");
 
 export type ProjectFileName = "project.json" | "cards.json" | "connections.json";
 
@@ -26,12 +23,7 @@ export function assertAbsoluteRootPath(rootPath: string): void {
   }
 }
 
-/**
- * Resolves one of the known per-project data files. The file name is always
- * one of PROJECT_FILE_NAMES (never client-supplied), and we still verify the
- * resolved path stays inside the project root to guard against the root
- * itself being a crafted path (e.g. containing "..").
- */
+// 프로젝트 루트 하위의 데이터 파일 경로를 해석하고, 경로 이탈을 차단한다.
 export function resolveProjectFile(rootPath: string, fileName: ProjectFileName): string {
   const root = path.resolve(rootPath);
   const target = path.resolve(root, fileName);
@@ -46,11 +38,7 @@ export function resolveDocsDir(rootPath: string): string {
   return path.join(path.resolve(rootPath), "docs");
 }
 
-/**
- * 업로드된 문서 파일명을 `docs/` 하위의 안전한 경로로 해석한다. 경로 구분자가
- * 섞인 파일명(예: "../../etc/passwd")은 베이스네임만 남기고, 그래도 docsDir을
- * 벗어나면 거부한다 (resolveProjectFile과 동일한 이탈 차단 패턴).
- */
+// 업로드된 문서 파일명을 docs/ 하위의 안전한 경로로 해석하고, 경로 이탈을 차단한다.
 export function resolveDocFile(rootPath: string, fileName: string): string {
   const docsDir = resolveDocsDir(rootPath);
   const safeName = path.basename(fileName);

@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import type { ProjectMeta } from "@/types/project";
 import { AppShell } from "@/components/shell/app-shell";
+import { NewProjectButton } from "@/components/dashboard/new-project-button";
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleString("ko-KR", {
@@ -21,9 +22,7 @@ export function DashboardShell({ projects }: { projects: ProjectMeta[] }) {
       crumb="PROJECTS"
       title="ThinkFlow 프로젝트 대시보드"
       topbarAction={
-        <Link href="/projects/new" className="tf-btn tf-btnDark">
-          ＋ 새 프로젝트
-        </Link>
+        <NewProjectButton className="tf-btn tf-btnDark">＋ 새 프로젝트</NewProjectButton>
       }
     >
       <section className="tf-workspace-overview">
@@ -71,9 +70,9 @@ export function DashboardShell({ projects }: { projects: ProjectMeta[] }) {
               ) : (
                 <div className="tf-emptyCanvas">
                   <p>등록된 프로젝트가 없습니다.</p>
-                  <Link href="/projects/new" className="tf-btn tf-btnDark">
+                  <NewProjectButton className="tf-btn tf-btnDark">
                     ＋ 새 프로젝트 만들기
-                  </Link>
+                  </NewProjectButton>
                 </div>
               )}
             </div>

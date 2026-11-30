@@ -31,12 +31,7 @@ function TaskResult({ task, runningLabel }: { task: Task; runningLabel: string }
   );
 }
 
-/**
- * 카드 상세 패널의 "AI 작업" 영역. Local Agent Bridge의 plan/execute 엔드포인트를
- * 호출하고 Task 상태를 폴링한다 (data-and-transactions.md "작업 실행(Task) 흐름").
- * 카드가 바뀔 때마다 부모가 `key={cardId}`로 이 컴포넌트를 새로 마운트해
- * 이전 카드의 폴링/상태가 섞이지 않게 한다.
- */
+/** 카드 상세 패널의 "AI 작업" 영역. plan/execute를 호출하고 Task 상태를 폴링한다. */
 export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: string }) {
   const [planTask, setPlanTask] = useState<Task | null>(null);
   const [executeTask, setExecuteTask] = useState<Task | null>(null);

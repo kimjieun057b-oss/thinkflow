@@ -7,17 +7,11 @@ import { randomUUID } from "node:crypto";
 export const MCP_SERVER_KEY = "thinkflow";
 
 /**
- * Claude Code CLI에 넘길 --mcp-config 파일을 매 실행마다 임시로 만든다.
- * 매번 새 파일을 쓰는 이유: 동시에 여러 Task가 실행되어도 서로의 설정 파일을
- * 덮어쓰지 않게 하기 위함이다 (멱등성/격리).
- *
- * command/args는 전부 절대 경로로 고정한다 — Claude Code가 실행될 cwd는
- * ThinkFlow 저장소가 아니라 사용자 프로젝트 루트(rootPath)이므로, 상대 경로나
- * `npx` 같은 cwd 의존적 경로 해석에 기대면 깨진다.
+ * Claude Code CLI에 넘길 --mcp-config 파일을 매 실행마다 임시로 만들어, 동시에
+ * 실행되는 여러 Task가 설정 파일을 공유/덮어쓰지 않게 한다. Claude Code는 사용자
+ * 프로젝트 루트에서 실행되므로 command/args는 절대 경로로 고정한다.
  */
 export async function writeMcpConfig(): Promise<string> {
-  // 이 모듈은 Next.js 서버 프로세스 안에서만 호출되며, 그 프로세스의 cwd는
-  // 항상 thinkflow 저장소 루트다 (`npm run dev`/`npm start`를 그 디렉터리에서 실행).
   const thinkflowRoot = process.cwd();
   const tsxCli = path.resolve(thinkflowRoot, "node_modules/tsx/dist/cli.mjs");
   const mcpServerEntry = path.resolve(thinkflowRoot, "src/mcp/server.ts");

@@ -42,12 +42,7 @@ ThinkFlow MCP 도구(get_card_context, update_card_status)를 사용할 때는 p
 승인된 작업입니다. 위 완료 조건과 Todo를 만족하도록 실제로 코드를 수정하세요. 작업을 마치면 무엇을 변경했는지와 어떻게 검증했는지(테스트 실행 여부 등)를 요약하세요. 가능하면 테스트를 실행하고 결과를 포함하세요.`;
 }
 
-/**
- * 카드 기준 Claude Code 작업(Task)을 시작한다. 즉시 status="running"인 Task를
- * 반환하고, 실제 CLI 호출은 백그라운드에서 계속 진행한다 — 호출자는
- * GET /api/bridge/projects/[id]/tasks/[taskId]로 폴링한다 (data-and-transactions.md
- * "Task 실행 흐름" 참고).
- */
+/** 카드 기준 Claude Code 작업을 시작한다. 즉시 running 상태의 Task를 반환하고, 실제 CLI 호출은 백그라운드에서 진행한다. */
 export async function runCardTask(
   projectId: string,
   cardId: string,

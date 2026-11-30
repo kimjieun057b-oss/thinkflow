@@ -5,7 +5,8 @@ import Link from "next/link";
 
 import type { ProjectMeta } from "@/types/project";
 import { cn } from "@/lib/utils";
-import { ImportProjectDialog } from "@/components/dashboard/import-project-dialog";
+import { NewProjectButton } from "@/components/dashboard/new-project-button";
+import { ProjectScanDialog } from "@/components/dashboard/project-scan-dialog";
 
 export function AppSidebar({
   projects,
@@ -56,15 +57,13 @@ export function AppSidebar({
             </Link>
           ))}
         </div>
-        <Link href="/projects/new" className="tf-addBtn">
-          ＋ 새 프로젝트
-        </Link>
+        <NewProjectButton className="tf-addBtn">＋ 새 프로젝트</NewProjectButton>
         <button type="button" className="tf-addBtn" onClick={() => setImportOpen(true)}>
-          ⤓ 기존 폴더 불러오기
+          ⤓ 프로젝트 폴더 스캔
         </button>
       </div>
 
-      <ImportProjectDialog open={importOpen} onOpenChange={setImportOpen} />
+      <ProjectScanDialog open={importOpen} onOpenChange={setImportOpen} />
 
       <div className="tf-local">
         <span className="tf-dot" />

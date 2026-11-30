@@ -1,15 +1,16 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { FileUpIcon, PlusIcon } from "lucide-react";
+import { DownloadIcon, FileUpIcon, NetworkIcon, PlusIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/shell/app-shell";
+import { computeHierarchicalLayout } from "@/lib/layout/hierarchical-layout";
 import { CardDetailPanel } from "./card-detail-panel";
 import { CreateCardDialog } from "./create-card-dialog";
 import { DesignExplorer } from "./design-explorer";
 import { ImportDocDialog } from "./import-doc-dialog";
-import { ProjectCanvas } from "./project-canvas";
+import { ProjectCanvas, type FocusRequest } from "./project-canvas";
 import type { Card, CardConnection, ProjectMeta } from "@/types/project";
 
 async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
@@ -45,8 +46,14 @@ export function WorkspaceShell({
   const [cards, setCards] = useState(initialCards);
   const [connections, setConnections] = useState(initialConnections);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
+  const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+
+  const handleFocusCard = useCallback((cardId: string) => {
+    setSelectedCardId(cardId);
+    setFocusRequest({ cardId, nonce: Date.now() });
+  }, []);
 
   const selectedCard = cards.find((card) => card.id === selectedCardId) ?? null;
   const doneCount = cards.filter((card) => card.status === "done").length;
@@ -126,6 +133,20 @@ export function WorkspaceShell({
     [project.id],
   );
 
+  const handleDeleteConnection = useCallback(
+    async (connectionId: string) => {
+      try {
+        await requestJson(`/api/bridge/projects/${project.id}/connections/${connectionId}`, {
+          method: "DELETE",
+        });
+        setConnections((prev) => prev.filter((conn) => conn.id !== connectionId));
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "연결 삭제에 실패했습니다.");
+      }
+    },
+    [project.id],
+  );
+
   const handleAddTodo = useCallback(
     async (cardId: string, title: string) => {
       try {
@@ -179,9 +200,35 @@ export function WorkspaceShell({
     [handleUpdateCard],
   );
 
-  const handleImportCards = useCallback((imported: Card[]) => {
+  const handleAutoLayout = useCallback(async () => {
+    const layout = computeHierarchicalLayout(cards, connections);
+    const positions = cards
+      .map((card) => ({ cardId: card.id, position: layout[card.id] }))
+      .filter((entry): entry is { cardId: string; position: { x: number; y: number } } =>
+        Boolean(entry.position),
+      );
+    if (positions.length === 0) return;
+
+    try {
+      const { cards: updated } = await requestJson<{ cards: Card[] }>(
+        `/api/bridge/projects/${project.id}/cards/positions`,
+        { method: "PATCH", body: JSON.stringify({ positions }) },
+      );
+      const updatedById = new Map(updated.map((card) => [card.id, card]));
+      setCards((prev) => prev.map((card) => updatedById.get(card.id) ?? card));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "자동 정렬에 실패했습니다.");
+    }
+  }, [cards, connections, project.id]);
+
+  const handleImportCards = useCallback((imported: Card[], importedConnections: CardConnection[]) => {
     setCards((prev) => [...prev, ...imported]);
-    toast.success(`${imported.length}개 카드를 추가했습니다.`);
+    if (importedConnections.length > 0) {
+      setConnections((prev) => [...prev, ...importedConnections]);
+      toast.success(`${imported.length}개 카드와 연결 ${importedConnections.length}개를 추가했습니다.`);
+    } else {
+      toast.success(`${imported.length}개 카드를 추가했습니다.`);
+    }
   }, []);
 
   return (
@@ -192,10 +239,18 @@ export function WorkspaceShell({
       title={`${project.name} 설계`}
       topbarAction={
         <div className="flex items-center gap-2">
+          <button type="button" className="tf-btn" onClick={() => void handleAutoLayout()}>
+            <NetworkIcon className="size-3.5" />
+            자동 정렬
+          </button>
           <button type="button" className="tf-btn" onClick={() => setImportOpen(true)}>
             <FileUpIcon className="size-3.5" />
             문서로 카드 생성
           </button>
+          <a className="tf-btn" href={`/api/bridge/projects/${project.id}/export`} download>
+            <DownloadIcon className="size-3.5" />
+            파일로 내보내기
+          </a>
           <button type="button" className="tf-btn tf-btnDark" onClick={() => setCreateOpen(true)}>
             <PlusIcon className="size-3.5" />새 카드
           </button>
@@ -203,7 +258,7 @@ export function WorkspaceShell({
       }
     >
       <section className="tf-workspace-project">
-        <DesignExplorer cards={cards} selectedCardId={selectedCardId} onSelectCard={setSelectedCardId} />
+        <DesignExplorer cards={cards} selectedCardId={selectedCardId} onSelectCard={handleFocusCard} />
 
         <section className="tf-center">
           <div className="tf-centerHead">
@@ -228,6 +283,8 @@ export function WorkspaceShell({
               onSelectCard={setSelectedCardId}
               onMoveCard={handleMoveCard}
               onConnectCards={handleConnectCards}
+              onDeleteConnection={handleDeleteConnection}
+              focusRequest={focusRequest}
             />
           </div>
           <div className="tf-centerFooter">

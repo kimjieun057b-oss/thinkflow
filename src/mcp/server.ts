@@ -1,15 +1,7 @@
 #!/usr/bin/env node
 /**
- * ThinkFlow MCP 서버 (PRD 7장 Tool Calling / API.md 5장).
- *
- * Claude Code CLI가 `--mcp-config`로 이 스크립트를 stdio 서버로 띄워 호출한다.
- * Stage 2 범위에서는 F-06("MCP 도구 1~2개")에 맞춰 최소 도구 2개만 제공한다:
- *   - get_card_context (읽기)
- *   - update_card_status (쓰기 승인 — 호출 자체는 자동이지만, 이 도구가 실행되는
- *     시점은 이미 사용자가 "실행" 버튼으로 전체 Task를 승인한 뒤이므로 ai-integration.md의
- *     승인 원칙과 모순되지 않는다. 더 세밀한 개별 호출 승인은 이후 단계에서 검토한다.)
- *
- * 독립 프로세스로 실행되므로 Next.js의 `@/` 경로 별칭을 쓰지 않고 상대 경로로 import한다.
+ * ThinkFlow MCP 서버. Claude Code CLI가 `--mcp-config`로 stdio 서버로 띄워 호출하며,
+ * 카드 조회(get_card_context)와 상태 변경(update_card_status) 두 도구를 제공한다.
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";

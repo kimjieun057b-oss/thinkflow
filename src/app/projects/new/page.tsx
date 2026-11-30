@@ -70,7 +70,7 @@ export default function NewProjectPage() {
                 id="name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="예: Jobfolio"
+                placeholder="프로젝트 이름을 작성해주세요."
                 required
               />
             </div>
@@ -95,7 +95,7 @@ export default function NewProjectPage() {
             {error && <p className="text-sm text-destructive">{error}</p>}
           </CardContent>
           <CardFooter className="justify-end gap-2">
-            <Button variant="outline" render={<Link href="/" />} type="button">
+            <Button variant="outline" render={<Link href="/" />} nativeButton={false}>
               취소
             </Button>
             <Button type="submit" disabled={submitting || name.trim().length === 0}>

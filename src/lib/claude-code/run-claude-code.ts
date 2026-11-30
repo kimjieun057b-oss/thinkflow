@@ -1,12 +1,6 @@
 import { spawn } from "node:child_process";
 
-/**
- * Local Agent Bridge → Claude Code CLI 호출 (PRD 5, 12장 / local-bridge-security.md 기반).
- *
- * ThinkFlow는 Claude 계정 인증을 직접 다루지 않는다 — 사용자가 이미 로컬에 로그인해 둔
- * `claude` CLI 세션을 비대화형(`-p`)으로 호출할 뿐이다. 실행 범위는 `cwd`(프로젝트 루트)로
- * 제한되며, 그 밖의 경로는 이 함수가 아니라 Claude Code 자체의 파일 접근 규칙을 따른다.
- */
+/** Local Agent Bridge → Claude Code CLI 호출. 로컬에 로그인된 `claude` CLI를 비대화형(`-p`)으로 실행 범위(cwd=프로젝트 루트) 안에서 호출한다. */
 
 export type ClaudeCodePermissionMode = "plan" | "acceptEdits";
 
@@ -18,12 +12,7 @@ export interface RunClaudeCodeOptions {
   permissionMode: ClaudeCodePermissionMode;
   /** ThinkFlow MCP 서버를 노출하는 설정 파일 경로 (--mcp-config). */
   mcpConfigPath?: string;
-  /**
-   * 승인 없이 호출을 허용할 도구 이름 목록 (--allowedTools). MCP 도구는
-   * "mcp__<mcp-config의 서버 키>__<도구 이름>" 형식이다. permissionMode가
-   * acceptEdits여도 MCP 도구 호출 자체는 별도 승인이 필요하므로, 실행 단계에서
-   * ThinkFlow 자체 MCP 도구를 쓰게 하려면 여기에 명시해야 한다.
-   */
+  /** 승인 없이 호출을 허용할 도구 이름 목록 (--allowedTools). MCP 도구는 "mcp__<서버 키>__<도구명>" 형식이다. */
   allowedTools?: string[];
   timeoutMs?: number;
 }
@@ -41,9 +30,7 @@ export interface RunClaudeCodeResult {
 const DEFAULT_TIMEOUT_MS = 5 * 60_000;
 
 export function runClaudeCode(options: RunClaudeCodeOptions): Promise<RunClaudeCodeResult> {
-  // 프롬프트는 argv가 아니라 stdin으로 전달한다. Windows에서는 claude(.cmd)를 찾기 위해
-  // shell:true가 필요한데, shell:true는 전체 명령을 cmd.exe 한 줄로 합치므로 여러 줄짜리
-  // 프롬프트를 인자로 넘기면 줄바꿈에서 깨진다. stdin은 셸 파싱을 거치지 않으므로 안전하다.
+  // 프롬프트는 argv가 아니라 stdin으로 전달한다 (shell:true에서 줄바꿈이 깨지는 것을 피함).
   const args = ["-p", "--output-format", "json", "--permission-mode", options.permissionMode];
   if (options.mcpConfigPath) {
     args.push("--mcp-config", options.mcpConfigPath);

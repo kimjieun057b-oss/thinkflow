@@ -46,3 +46,10 @@ export interface ProjectRegistryEntry {
   rootPath: string;
   createdAt: string;
 }
+
+/** A project.json found while scanning a base directory, not yet necessarily registered on this computer. */
+export interface ProjectScanCandidate {
+  rootPath: string;
+  meta: ProjectMeta;
+  alreadyRegistered: boolean;
+}
