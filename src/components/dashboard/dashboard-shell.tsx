@@ -1,19 +1,7 @@
-import Link from "next/link";
-
 import type { ProjectMeta } from "@/types/project";
 import { AppShell } from "@/components/shell/app-shell";
 import { NewProjectButton } from "@/components/dashboard/new-project-button";
-
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleString("ko-KR", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-}
+import { ProjectCard } from "@/components/dashboard/project-card";
 
 export function DashboardShell({ projects }: { projects: ProjectMeta[] }) {
   return (
@@ -55,14 +43,7 @@ export function DashboardShell({ projects }: { projects: ProjectMeta[] }) {
                   <div className="tf-branchRow">
                     {projects.map((project) => (
                       <div key={project.id} className="tf-branchItem">
-                        <Link href={`/projects/${project.id}`} className="tf-projectNode">
-                          <div className="tf-nodeKicker">PROJECT</div>
-                          <div className="tf-nodeTitle">{project.name}</div>
-                          <div className="tf-nodeDesc">
-                            {project.goal || "목표가 아직 입력되지 않았습니다."}
-                          </div>
-                          <span className="tf-nodeFooter">{formatDate(project.updatedAt)}</span>
-                        </Link>
+                        <ProjectCard project={project} />
                       </div>
                     ))}
                   </div>

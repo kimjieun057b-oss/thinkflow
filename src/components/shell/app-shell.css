@@ -19,6 +19,7 @@
   min-height: 700px;
   display: grid;
   grid-template-columns: 218px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   overflow: hidden;
   background: var(--tf-bg);
   color: var(--tf-ink);
@@ -216,6 +217,7 @@
   min-height: 0;
   display: grid;
   grid-template-columns: 220px minmax(440px, 1fr) 320px;
+  grid-template-rows: minmax(0, 1fr);
 }
 
 /* Explorer column (프로젝트 구조 / 설계 탐색기) */
@@ -223,6 +225,7 @@
   background: var(--tf-white);
   border-right: 1px solid var(--tf-line);
   padding: 16px 12px;
+  min-height: 0;
   overflow: auto;
 }
 .tf-leftHead {
@@ -405,6 +408,7 @@
   cursor: default;
 }
 .tf-projectNode {
+  position: relative;
   background: var(--tf-white);
   border: 1px solid #e4e2f0;
   padding: 11px 12px;
@@ -412,6 +416,27 @@
 .tf-projectNode:hover {
   transform: translateY(-2px);
   border-color: #c3b8ec;
+}
+.tf-projectEditBtn {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: #a39fcf;
+  cursor: pointer;
+  transition: 0.15s;
+}
+.tf-projectEditBtn:hover {
+  background: #f1eefb;
+  color: var(--tf-lav-dark);
 }
 .tf-projectNodeSelected {
   border: 1.7px solid var(--tf-lav);
@@ -532,4 +557,41 @@
   .tf-right {
     display: none;
   }
+}
+
+/* Custom scrollbars (shell's scrollable panels) */
+.tf-projectList,
+.tf-left,
+.tf-canvas {
+  scrollbar-width: thin;
+  scrollbar-color: var(--tf-line-strong) transparent;
+}
+.tf-projectList::-webkit-scrollbar,
+.tf-left::-webkit-scrollbar,
+.tf-canvas::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.tf-projectList::-webkit-scrollbar-track,
+.tf-left::-webkit-scrollbar-track,
+.tf-canvas::-webkit-scrollbar-track {
+  background: transparent;
+}
+.tf-projectList::-webkit-scrollbar-thumb,
+.tf-left::-webkit-scrollbar-thumb,
+.tf-canvas::-webkit-scrollbar-thumb {
+  background-color: var(--tf-line-strong);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.tf-projectList:hover::-webkit-scrollbar-thumb,
+.tf-left:hover::-webkit-scrollbar-thumb,
+.tf-canvas:hover::-webkit-scrollbar-thumb {
+  background-color: var(--tf-lav);
+}
+.tf-projectList::-webkit-scrollbar-corner,
+.tf-left::-webkit-scrollbar-corner,
+.tf-canvas::-webkit-scrollbar-corner {
+  background: transparent;
 }

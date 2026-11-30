@@ -1,7 +1,16 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { DownloadIcon, FileUpIcon, NetworkIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import {
+  CheckCircle2Icon,
+  DownloadIcon,
+  FileUpIcon,
+  Loader2Icon,
+  NetworkIcon,
+  PlusIcon,
+  TriangleAlertIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/shell/app-shell";
@@ -10,7 +19,7 @@ import { CardDetailPanel } from "./card-detail-panel";
 import { ClearAllCardsDialog } from "./clear-all-cards-dialog";
 import { CreateCardDialog } from "./create-card-dialog";
 import { DesignExplorer } from "./design-explorer";
-import { ImportDocDialog } from "./import-doc-dialog";
+import { ImportDocDialog, type ImportDocStatus } from "./import-doc-dialog";
 import { ProjectCanvas, type FocusRequest } from "./project-canvas";
 import type { Card, CardConnection, ProjectMeta } from "@/types/project";
 
@@ -50,6 +59,7 @@ export function WorkspaceShell({
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [importStatus, setImportStatus] = useState<ImportDocStatus>("idle");
   const [clearAllOpen, setClearAllOpen] = useState(false);
 
   const handleFocusCard = useCallback((cardId: string) => {
@@ -257,9 +267,31 @@ export function WorkspaceShell({
             <NetworkIcon className="size-3.5" />
             자동 정렬
           </button>
-          <button type="button" className="tf-btn" onClick={() => setImportOpen(true)}>
-            <FileUpIcon className="size-3.5" />
-            문서로 카드 생성
+          <button
+            type="button"
+            className="tf-btn"
+            onClick={() => setImportOpen(true)}
+            title={
+              importStatus === "analyzing"
+                ? "문서 분석이 진행 중입니다. 클릭하면 진행 상황을 볼 수 있어요."
+                : importStatus === "review-ready"
+                  ? "분석이 끝났습니다. 클릭해서 카드를 검토하세요."
+                  : importStatus === "failed"
+                    ? "분석에 실패했습니다. 클릭해서 자세히 보세요."
+                    : undefined
+            }
+          >
+            {importStatus === "analyzing" && <Loader2Icon className="size-3.5 animate-spin" />}
+            {importStatus === "review-ready" && <CheckCircle2Icon className="size-3.5" />}
+            {importStatus === "failed" && <TriangleAlertIcon className="size-3.5" />}
+            {importStatus === "idle" && <FileUpIcon className="size-3.5" />}
+            {importStatus === "analyzing"
+              ? "분석 중..."
+              : importStatus === "review-ready"
+                ? "검토 필요"
+                : importStatus === "failed"
+                  ? "분석 실패"
+                  : "문서로 카드 생성"}
           </button>
           <a className="tf-btn" href={`/api/bridge/projects/${project.id}/export`} download>
             <DownloadIcon className="size-3.5" />
@@ -341,6 +373,7 @@ export function WorkspaceShell({
         projectId={project.id}
         cardCount={cards.length}
         onImported={handleImportCards}
+        onStatusChange={setImportStatus}
       />
       <ClearAllCardsDialog
         open={clearAllOpen}

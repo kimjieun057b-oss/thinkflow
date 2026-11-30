@@ -54,6 +54,16 @@ function fileKey(file: File): string {
 
 type Step = "select" | "analyzing" | "review" | "failed";
 
+/** 다이얼로그가 닫혀 있어도 바깥(워크스페이스 상단 버튼)에서 지금 상태를 알 수 있게 알려준다. */
+export type ImportDocStatus = "idle" | "analyzing" | "review-ready" | "failed";
+
+function toImportDocStatus(step: Step): ImportDocStatus {
+  if (step === "analyzing") return "analyzing";
+  if (step === "review") return "review-ready";
+  if (step === "failed") return "failed";
+  return "idle";
+}
+
 interface PendingImport {
   taskId: string;
   docPaths: string[];
@@ -96,12 +106,14 @@ export function ImportDocDialog({
   projectId,
   cardCount,
   onImported,
+  onStatusChange,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   projectId: string;
   cardCount: number;
   onImported: (cards: Card[], connections: CardConnection[]) => void;
+  onStatusChange?: (status: ImportDocStatus) => void;
 }) {
   const [step, setStep] = useState<Step>("select");
   const [files, setFiles] = useState<File[]>([]);
@@ -123,6 +135,12 @@ export function ImportDocDialog({
   useEffect(() => {
     openRef.current = open;
   }, [open]);
+
+  // 다이얼로그가 닫혀 있어도 워크스페이스 상단 버튼이 지금 상태(진행 중/검토 필요/실패)를
+  // 반영할 수 있도록, 단계가 바뀔 때마다 바깥으로 알려준다.
+  useEffect(() => {
+    onStatusChange?.(toImportDocStatus(step));
+  }, [step, onStatusChange]);
 
   const reset = useCallback(() => {
     if (pollTimer.current) clearTimeout(pollTimer.current);
