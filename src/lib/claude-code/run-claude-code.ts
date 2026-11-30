@@ -15,6 +15,8 @@ export interface RunClaudeCodeOptions {
   /** 승인 없이 호출을 허용할 도구 이름 목록 (--allowedTools). MCP 도구는 "mcp__<서버 키>__<도구명>" 형식이다. */
   allowedTools?: string[];
   timeoutMs?: number;
+  /** 사용자가 작업을 취소했을 때 프로세스를 중단시키기 위한 신호. */
+  signal?: AbortSignal;
 }
 
 export interface RunClaudeCodeResult {
@@ -45,11 +47,16 @@ export function runClaudeCode(options: RunClaudeCodeOptions): Promise<RunClaudeC
       // Windows npm 글로벌 설치본은 .cmd 셸 스크립트이므로 shell 경유가 필요하다.
       shell: process.platform === "win32",
       stdio: ["pipe", "pipe", "pipe"],
+      signal: options.signal,
     });
 
     let stdout = "";
     let stderr = "";
     let timedOut = false;
+    let aborted = false;
+    options.signal?.addEventListener("abort", () => {
+      aborted = true;
+    });
 
     const timeout = setTimeout(() => {
       timedOut = true;
@@ -74,13 +81,25 @@ export function runClaudeCode(options: RunClaudeCodeOptions): Promise<RunClaudeC
         sessionId: null,
         costUsd: null,
         exitCode: null,
-        stderr: error.message,
+        stderr: aborted ? "사용자가 취소했습니다." : error.message,
         timedOut,
       });
     });
 
     child.on("close", (code) => {
       clearTimeout(timeout);
+      if (aborted) {
+        resolve({
+          ok: false,
+          resultText: "",
+          sessionId: null,
+          costUsd: null,
+          exitCode: code,
+          stderr: "사용자가 취소했습니다.",
+          timedOut: false,
+        });
+        return;
+      }
       if (timedOut) {
         resolve({
           ok: false,

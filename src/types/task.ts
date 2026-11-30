@@ -1,5 +1,5 @@
 export type TaskKind = "plan" | "execute" | "import_cards";
-export type TaskStatus = "running" | "success" | "failed";
+export type TaskStatus = "running" | "success" | "failed" | "cancelled";
 
 /** 카드(또는 문서 1개)에 대해 Claude Code CLI를 한 번 호출한 기록. */
 export interface Task {

@@ -13,9 +13,14 @@ export async function POST(request: Request, { params }: Context) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  const cards = await createCards(id, parsed.data.cards);
-  if (!cards) {
-    return NextResponse.json({ error: "프로젝트를 찾을 수 없습니다." }, { status: 404 });
+  try {
+    const cards = await createCards(id, parsed.data.cards);
+    if (!cards) {
+      return NextResponse.json({ error: "프로젝트를 찾을 수 없습니다." }, { status: 404 });
+    }
+    return NextResponse.json({ cards }, { status: 201 });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "카드 생성에 실패했습니다.";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
-  return NextResponse.json({ cards }, { status: 201 });
 }

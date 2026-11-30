@@ -193,6 +193,14 @@
   color: #fff;
   border-color: var(--tf-lav-dark);
 }
+.tf-btnDanger {
+  background: rgba(214, 68, 68, 0.08);
+  color: #c0394a;
+  border-color: rgba(214, 68, 68, 0.3);
+}
+.tf-btnDanger:hover {
+  background: rgba(214, 68, 68, 0.16);
+}
 .tf-btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;

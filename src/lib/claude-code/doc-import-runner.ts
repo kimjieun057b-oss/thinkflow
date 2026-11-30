@@ -4,6 +4,7 @@ import { docAnalysisResultSchema } from "@/lib/validations/card-proposal";
 import type { Task } from "@/types/task";
 
 import { runClaudeCode } from "./run-claude-code";
+import { registerTaskController, unregisterTaskController } from "./task-controllers";
 
 /** 업로드된 기획 문서를 분석해 카드 제안 목록(JSON)을 생성하는 Task. 읽기 전용 분석이라 permissionMode는 "plan". */
 
@@ -94,11 +95,14 @@ async function executeInBackground(
   rootPath: string,
   prompt: string,
 ): Promise<void> {
+  const controller = new AbortController();
+  registerTaskController(taskId, controller);
   try {
     const result = await runClaudeCode({
       cwd: rootPath,
       prompt,
       permissionMode: "plan",
+      signal: controller.signal,
     });
 
     if (!result.ok) {
@@ -148,5 +152,7 @@ async function executeInBackground(
       costUsd: null,
       error: error instanceof Error ? error.message : "알 수 없는 오류",
     });
+  } finally {
+    unregisterTaskController(taskId);
   }
 }

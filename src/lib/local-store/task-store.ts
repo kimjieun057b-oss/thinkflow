@@ -66,7 +66,33 @@ export async function completeTask(
   const idx = tasks.findIndex((t) => t.id === taskId);
   if (idx === -1) return null;
 
+  // 사용자가 이미 취소한 작업이라면(status가 "running"이 아님), 뒤늦게 도착하는 백그라운드
+  // 실행 결과로 그 취소 상태를 덮어쓰지 않는다.
+  if (tasks[idx].status !== "running") return tasks[idx];
+
   const updated: Task = { ...tasks[idx], ...patch, updatedAt: now() };
+  tasks[idx] = updated;
+  await writeTasks(entry.rootPath, tasks);
+  return updated;
+}
+
+/** 실행 중인 작업을 사용자가 취소했다고 기록한다. 실제 프로세스 종료는 별도(abortTask)로 처리한다. */
+export async function cancelTask(projectId: string, taskId: string): Promise<Task | null> {
+  const entry = await getRegistryEntry(projectId);
+  if (!entry) return null;
+
+  const tasks = await readTasks(entry.rootPath);
+  const idx = tasks.findIndex((t) => t.id === taskId);
+  if (idx === -1) return null;
+
+  if (tasks[idx].status !== "running") return tasks[idx];
+
+  const updated: Task = {
+    ...tasks[idx],
+    status: "cancelled",
+    error: "사용자가 취소했습니다.",
+    updatedAt: now(),
+  };
   tasks[idx] = updated;
   await writeTasks(entry.rootPath, tasks);
   return updated;

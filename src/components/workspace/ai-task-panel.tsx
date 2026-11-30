@@ -23,6 +23,9 @@ function TaskResult({ task, runningLabel }: { task: Task; runningLabel: string }
   if (task.status === "failed") {
     return <p className="tf-cdAiError">실패: {task.error}</p>;
   }
+  if (task.status === "cancelled") {
+    return <p className="tf-cdAiError">취소되었습니다.</p>;
+  }
   return (
     <div className="tf-cdAiResult">
       <p>{task.resultText || "(응답 없음)"}</p>

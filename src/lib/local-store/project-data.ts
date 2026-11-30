@@ -400,6 +400,17 @@ export async function updateCardPositions(
   return updatedCards.filter((card) => positionByCardId.has(card.id));
 }
 
+/** 프로젝트의 카드와 연결을 모두 비운다 (예: AI 분석으로 다시 생성하기 전 전체 초기화). */
+export async function deleteAllCards(projectId: string): Promise<boolean> {
+  const entry = await getRegistryEntry(projectId);
+  if (!entry) return false;
+
+  await writeCards(entry.rootPath, []);
+  await writeConnections(entry.rootPath, []);
+  await touchProject(entry.rootPath);
+  return true;
+}
+
 export async function deleteCard(projectId: string, cardId: string): Promise<boolean> {
   const entry = await getRegistryEntry(projectId);
   if (!entry) return false;

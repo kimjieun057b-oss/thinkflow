@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { DownloadIcon, FileUpIcon, NetworkIcon, PlusIcon } from "lucide-react";
+import { DownloadIcon, FileUpIcon, NetworkIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/shell/app-shell";
 import { computeHierarchicalLayout } from "@/lib/layout/hierarchical-layout";
 import { CardDetailPanel } from "./card-detail-panel";
+import { ClearAllCardsDialog } from "./clear-all-cards-dialog";
 import { CreateCardDialog } from "./create-card-dialog";
 import { DesignExplorer } from "./design-explorer";
 import { ImportDocDialog } from "./import-doc-dialog";
@@ -49,6 +50,7 @@ export function WorkspaceShell({
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [clearAllOpen, setClearAllOpen] = useState(false);
 
   const handleFocusCard = useCallback((cardId: string) => {
     setSelectedCardId(cardId);
@@ -231,6 +233,18 @@ export function WorkspaceShell({
     }
   }, []);
 
+  const handleClearAllCards = useCallback(async () => {
+    try {
+      await requestJson(`/api/bridge/projects/${project.id}/cards`, { method: "DELETE" });
+      setCards([]);
+      setConnections([]);
+      setSelectedCardId(null);
+      toast.success("모든 카드를 삭제했습니다.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "카드 삭제에 실패했습니다.");
+    }
+  }, [project.id]);
+
   return (
     <AppShell
       projects={projects}
@@ -251,6 +265,12 @@ export function WorkspaceShell({
             <DownloadIcon className="size-3.5" />
             파일로 내보내기
           </a>
+          {cards.length > 0 && (
+            <button type="button" className="tf-btn tf-btnDanger" onClick={() => setClearAllOpen(true)}>
+              <Trash2Icon className="size-3.5" />
+              모두 삭제
+            </button>
+          )}
           <button type="button" className="tf-btn tf-btnDark" onClick={() => setCreateOpen(true)}>
             <PlusIcon className="size-3.5" />새 카드
           </button>
@@ -321,6 +341,12 @@ export function WorkspaceShell({
         projectId={project.id}
         cardCount={cards.length}
         onImported={handleImportCards}
+      />
+      <ClearAllCardsDialog
+        open={clearAllOpen}
+        onOpenChange={setClearAllOpen}
+        cardCount={cards.length}
+        onConfirm={handleClearAllCards}
       />
     </AppShell>
   );
