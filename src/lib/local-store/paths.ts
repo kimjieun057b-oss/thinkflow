@@ -34,6 +34,22 @@ export function resolveProjectFile(rootPath: string, fileName: ProjectFileName):
   return target;
 }
 
+// plan 단계에서 AI가 제안한 임의의(하위 폴더 포함) 상대경로를 프로젝트 루트 하위로
+// 제한해 해석한다. resolveDocFile과 달리 basename으로 깎지 않고 하위 경로를 보존한다 —
+// 소스 파일은 디렉터리 구조가 의미를 가지기 때문이다.
+export function resolveWithinRoot(rootPath: string, relativePath: string): string {
+  if (path.isAbsolute(relativePath)) {
+    throw new UnsafeProjectPathError();
+  }
+  const root = path.resolve(rootPath);
+  const target = path.resolve(root, relativePath);
+  const relative = path.relative(root, target);
+  if (relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw new UnsafeProjectPathError();
+  }
+  return target;
+}
+
 export function resolveDocsDir(rootPath: string): string {
   return path.join(path.resolve(rootPath), "docs");
 }

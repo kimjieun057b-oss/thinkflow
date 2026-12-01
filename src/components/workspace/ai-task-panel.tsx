@@ -39,6 +39,8 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
   const [planTask, setPlanTask] = useState<Task | null>(null);
   const [executeTask, setExecuteTask] = useState<Task | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Gate 1(계획 승인) 편집용 임시 입력값. 승인 대기 상태로 처음 들어올 때 한 번만 채운다.
+  const [filesDraft, setFilesDraft] = useState<string | null>(null);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(
@@ -47,6 +49,9 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
     },
     [],
   );
+
+  // 사용자가 아직 편집하지 않았으면(filesDraft === null) plan이 제안한 후보 목록을 보여준다.
+  const filesDraftText = filesDraft ?? (planTask?.allowedPaths ?? []).join("\n");
 
   const pollTask = useCallback(
     (taskId: string, onUpdate: (task: Task) => void) => {
@@ -70,6 +75,7 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
 
   async function handlePlan() {
     setError(null);
+    setFilesDraft(null);
     try {
       const { task } = await requestJson<{ task: Task }>(
         `/api/bridge/projects/${projectId}/cards/${cardId}/plan`,
@@ -83,12 +89,45 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
     }
   }
 
+  async function handleApprovePlan() {
+    if (!planTask) return;
+    setError(null);
+    try {
+      const allowedPaths = filesDraftText
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean);
+      const { task } = await requestJson<{ task: Task }>(
+        `/api/bridge/projects/${projectId}/tasks/${planTask.id}/approve-plan`,
+        { method: "POST", body: JSON.stringify({ allowedPaths }) },
+      );
+      setPlanTask(task);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "계획 승인에 실패했습니다.");
+    }
+  }
+
+  async function handleRejectPlan() {
+    if (!planTask) return;
+    setError(null);
+    try {
+      const { task } = await requestJson<{ task: Task }>(
+        `/api/bridge/projects/${projectId}/tasks/${planTask.id}/reject-plan`,
+        { method: "POST" },
+      );
+      setPlanTask(task);
+      setFilesDraft(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "계획 거부에 실패했습니다.");
+    }
+  }
+
   async function handleExecute() {
     setError(null);
     try {
       const { task } = await requestJson<{ task: Task }>(
         `/api/bridge/projects/${projectId}/cards/${cardId}/execute`,
-        { method: "POST" },
+        { method: "POST", body: JSON.stringify({ allowedPaths: planTask?.allowedPaths ?? [] }) },
       );
       setExecuteTask(task);
       pollTask(task.id, setExecuteTask);
@@ -113,15 +152,44 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
 
       {planTask && <TaskResult task={planTask} runningLabel="계획 생성" />}
 
-      {planTask?.status === "success" && (
-        <button
-          type="button"
-          className="tf-btn tf-btnDark"
-          onClick={handleExecute}
-          disabled={executeTask?.status === "running"}
-        >
-          {executeTask?.status === "running" ? "실행 중..." : "이 계획대로 실행"}
-        </button>
+      {planTask?.phase === "awaiting_plan_approval" && (
+        <div className="tf-cdAiGate">
+          <p className="tf-cdAiNote">
+            계획이 제안한 수정 대상 파일 목록입니다. 필요하면 직접 고친 뒤 승인하세요(한 줄에
+            경로 하나, 프로젝트 루트 기준).
+          </p>
+          <textarea
+            className="tf-cdTextarea"
+            value={filesDraftText}
+            onChange={(e) => setFilesDraft(e.target.value)}
+            rows={4}
+          />
+          <div className="tf-cdAiGateActions">
+            <button type="button" className="tf-btn tf-btnDark" onClick={handleApprovePlan}>
+              계획 승인
+            </button>
+            <button type="button" className="tf-btn" onClick={handleRejectPlan}>
+              거부
+            </button>
+          </div>
+        </div>
+      )}
+
+      {planTask?.phase === "applying" && (
+        <div className="tf-cdAiGate">
+          <p className="tf-cdAiNote">
+            승인된 파일 범위:{" "}
+            {planTask.allowedPaths?.length ? planTask.allowedPaths.join(", ") : "(지정 없음)"}
+          </p>
+          <button
+            type="button"
+            className="tf-btn tf-btnDark"
+            onClick={handleExecute}
+            disabled={executeTask?.status === "running"}
+          >
+            {executeTask?.status === "running" ? "실행 중..." : "이 계획대로 실행"}
+          </button>
+        </div>
       )}
 
       {executeTask && <TaskResult task={executeTask} runningLabel="실행" />}

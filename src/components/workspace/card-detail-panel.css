@@ -8,6 +8,27 @@
   gap: 14px;
   font-size: 11px;
   color: var(--tf-ink);
+  scrollbar-width: thin;
+  scrollbar-color: var(--tf-line-strong) transparent;
+}
+.tf-cd::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.tf-cd::-webkit-scrollbar-track {
+  background: transparent;
+}
+.tf-cd::-webkit-scrollbar-thumb {
+  background-color: var(--tf-line-strong);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.tf-cd:hover::-webkit-scrollbar-thumb {
+  background-color: var(--tf-lav);
+}
+.tf-cd::-webkit-scrollbar-corner {
+  background: transparent;
 }
 .tf-cdEmpty {
   flex: 1;
@@ -231,4 +252,16 @@
   font-size: 11px;
   color: var(--tf-muted);
   line-height: 1.6;
+}
+.tf-cdAiGate {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-radius: 7px;
+  background: #f9f9fc;
+  padding: 9px;
+}
+.tf-cdAiGateActions {
+  display: flex;
+  gap: 8px;
 }

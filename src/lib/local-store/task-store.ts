@@ -2,6 +2,8 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 
+import { filterPathsWithinRoot } from "@/lib/claude-code/plan-files";
+
 import { resolveTasksFile } from "./paths";
 import { getRegistryEntry } from "./registry";
 import type { Task, TaskKind } from "@/types/task";
@@ -10,11 +12,25 @@ function now(): string {
   return new Date().toISOString();
 }
 
+// 4단계 필드(phase/allowedPaths/diffSummary/testCommand/testResult) 도입 전에 저장된
+// tasks.json 레코드를 읽을 때 누락된 필드를 안전한 기본값으로 채운다.
+function normalizeTask(task: Partial<Task>): Task {
+  return {
+    ...task,
+    phase: task.phase ?? null,
+    allowedPaths: task.allowedPaths ?? null,
+    diffSummary: task.diffSummary ?? null,
+    testCommand: task.testCommand ?? null,
+    testResult: task.testResult ?? null,
+  } as Task;
+}
+
 async function readTasks(rootPath: string): Promise<Task[]> {
   const file = resolveTasksFile(rootPath);
   try {
     const raw = await fs.readFile(file, "utf-8");
-    return JSON.parse(raw) as Task[];
+    const tasks = JSON.parse(raw) as Partial<Task>[];
+    return tasks.map(normalizeTask);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
@@ -29,7 +45,7 @@ async function writeTasks(rootPath: string, tasks: Task[]): Promise<void> {
 
 export async function createTask(
   projectId: string,
-  input: { cardId: string | null; kind: TaskKind; prompt: string },
+  input: { cardId: string | null; kind: TaskKind; prompt: string; allowedPaths?: string[] | null },
 ): Promise<Task | null> {
   const entry = await getRegistryEntry(projectId);
   if (!entry) return null;
@@ -46,6 +62,11 @@ export async function createTask(
     error: null,
     createdAt: timestamp,
     updatedAt: timestamp,
+    phase: null,
+    allowedPaths: input.allowedPaths ?? null,
+    diffSummary: null,
+    testCommand: null,
+    testResult: null,
   };
 
   const tasks = await readTasks(entry.rootPath);
@@ -71,6 +92,83 @@ export async function completeTask(
   if (tasks[idx].status !== "running") return tasks[idx];
 
   const updated: Task = { ...tasks[idx], ...patch, updatedAt: now() };
+  tasks[idx] = updated;
+  await writeTasks(entry.rootPath, tasks);
+  return updated;
+}
+
+/**
+ * plan 호출이 끝난 뒤, 응답에서 추출한 "수정 대상 파일" 후보 목록을 Task에 기록하고
+ * Gate 1(계획 승인) 대기 상태로 전환한다. 아직 사용자가 승인하지 않은 후보일 뿐이다.
+ */
+export async function setPlanFileCandidates(
+  projectId: string,
+  taskId: string,
+  candidatePaths: string[],
+): Promise<Task | null> {
+  const entry = await getRegistryEntry(projectId);
+  if (!entry) return null;
+
+  const tasks = await readTasks(entry.rootPath);
+  const idx = tasks.findIndex((t) => t.id === taskId);
+  if (idx === -1) return null;
+  if (tasks[idx].kind !== "plan" || tasks[idx].status !== "success") return tasks[idx];
+
+  const updated: Task = {
+    ...tasks[idx],
+    phase: "awaiting_plan_approval",
+    allowedPaths: candidatePaths,
+    updatedAt: now(),
+  };
+  tasks[idx] = updated;
+  await writeTasks(entry.rootPath, tasks);
+  return updated;
+}
+
+/** Gate 1 승인: 사용자가 (편집 가능한) 파일 목록을 확정하면 phase를 "applying"으로 전환한다. */
+export async function approvePlanFiles(
+  projectId: string,
+  taskId: string,
+  approvedPaths: string[],
+): Promise<Task | null> {
+  const entry = await getRegistryEntry(projectId);
+  if (!entry) return null;
+
+  const tasks = await readTasks(entry.rootPath);
+  const idx = tasks.findIndex((t) => t.id === taskId);
+  if (idx === -1) return null;
+  if (tasks[idx].phase !== "awaiting_plan_approval") return tasks[idx];
+
+  // 사용자가 직접 입력/수정한 경로이므로, 저장 전에 다시 한 번 루트 밖 경로를 걸러낸다.
+  const safePaths = filterPathsWithinRoot(entry.rootPath, approvedPaths);
+
+  const updated: Task = {
+    ...tasks[idx],
+    phase: "applying",
+    allowedPaths: safePaths,
+    updatedAt: now(),
+  };
+  tasks[idx] = updated;
+  await writeTasks(entry.rootPath, tasks);
+  return updated;
+}
+
+/** Gate 1 거부: 승인 대기 상태를 취소하고 파이프라인 진행 상태를 비운다. */
+export async function rejectPlan(projectId: string, taskId: string): Promise<Task | null> {
+  const entry = await getRegistryEntry(projectId);
+  if (!entry) return null;
+
+  const tasks = await readTasks(entry.rootPath);
+  const idx = tasks.findIndex((t) => t.id === taskId);
+  if (idx === -1) return null;
+  if (tasks[idx].phase !== "awaiting_plan_approval") return tasks[idx];
+
+  const updated: Task = {
+    ...tasks[idx],
+    phase: null,
+    allowedPaths: null,
+    updatedAt: now(),
+  };
   tasks[idx] = updated;
   await writeTasks(entry.rootPath, tasks);
   return updated;

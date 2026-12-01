@@ -1,0 +1,187 @@
+# ThinkFlow — 4단계(개발 자동화) 설계 초안
+
+> **상태: 설계 단계, 미구현.** `PRD.md` 10장 로드맵의 4단계("카드 단위 코드 작업과 검증")를 구현하기 전에 정리한 세부 설계 문서다. 로드맵상 3단계(RAG)가 먼저지만, RAG는 사용자가 직접 설계·학습할 예정이라 의도적으로 보류된 상태다(`CLAUDE.md` 참고). 이 문서는 **RAG 없이도 동작하는 파이프라인**을 먼저 설계하고, RAG가 들어갈 자리를 비워 둔 뒤, 나중에 RAG 적용 전/후를 직접 비교해보는 것을 목표로 한다.
+
+관련 문서: [AI-INTEGRATION.md](../.claude/rules/AI-INTEGRATION.md), [DATA-AND-TRANSACTIONS.md](../.claude/rules/DATA-AND-TRANSACTIONS.md), [LOCAL-BRIDGE-SECURITY.md](../.claude/rules/LOCAL-BRIDGE-SECURITY.md), [HARNESS_GUIDE.md](HARNESS_GUIDE.md), [API.md](API.md)
+
+---
+
+## 1. 목표
+
+- 선택한 카드 하나를 기준으로 **계획 → 코드 적용 → 테스트 → 카드 반영**을 하나의 작업(Task) 단위로 연결한다.
+- 각 단계 전환에는 사용자 승인이 들어간다(단계별 개별 승인).
+- 중간에 실패해도 **어디까지 진행됐는지 기록해 재시도 시 중복 실행하지 않는다**(멱등성, 규칙 20).
+- "완료했다"는 AI의 말이 아니라 **실제 테스트 결과와 diff**로 카드 상태를 바꾼다(검증 우선 원칙).
+
+## 2. 지금 구현과의 관계
+
+2단계에서 이미 `Task`(`src/types/task.ts`)와 `runCardTask`(`src/lib/claude-code/task-runner.ts`)가 있다. `kind: "plan" | "execute"`로 Claude Code CLI를 호출하는 최소 PoC다. 다만:
+
+- `execute`는 `permissionMode: "acceptEdits"`로 **승인 없이 즉시 파일을 수정**한다 — 파일 수정 승인 단계가 없다.
+- 수정 범위가 프로젝트 루트 전체(`cwd`)로 열려 있다 — `allowedPaths` 제한이 없다.
+- 테스트 실행(`run_project_tests`)이 없다.
+- `.thinkflow/logs/`에 단계별 기록이 없어 재시도 시 멱등성이 보장되지 않는다.
+- MCP `update_card_status`(`src/mcp/server.ts`)가 **승인 없이 즉시 `cards.json`을 변경**한다 — `MUST-FOLLOW-CHECKLIST.md` 8번("AI 제안은 승인 전까지 반영 안 함") 위반 상태다.
+
+4단계는 이 빈 부분을 채우는 작업이며, 기존 `Task`/`kind` 구조를 **없애지 않고 확장**한다(아래 4절).
+
+## 3. 파이프라인 단계
+
+```
+planning
+   ↓ (plan 완료)
+awaiting_plan_approval        ── Gate 1: 계획 + 수정 대상 파일 목록 승인
+   ↓ (git 상태 확인; dirty면 경고)
+applying                      ── allowedPaths 범위 내에서만 Claude Code 실행
+   ↓ (git diff 생성)
+awaiting_test_approval        ── Gate 2: diff + 실행할 테스트 명령 승인
+   ↓
+testing
+   ↓ (성공 or 실패)
+awaiting_result_approval      ── Gate 3: 테스트 결과 + 카드 반영 내용 승인
+   ↓
+updating_card → done
+
+실패 시:
+  - applying 실패        → failed (사용자에게 에러 표시)
+  - testing 실패          → 사용자에게 로그 표시 후 선택: 재시도 / 중단(blocked) / 수동 반영(in_progress)
+  - 각 Gate에서 거부       → cancelled
+```
+
+## 4. Task 데이터 모델 확장안
+
+`Task`에 파이프라인 진행 상태를 담는 `phase` 필드를 추가한다(기존 `status: running/success/failed/cancelled`는 "이 Task가 지금 떠 있는가/끝났는가"를 나타내고, `phase`는 "어디까지 왔는가"를 나타낸다).
+
+```ts
+export type TaskPhase =
+  | "planning"
+  | "awaiting_plan_approval"
+  | "applying"
+  | "awaiting_test_approval"
+  | "testing"
+  | "awaiting_result_approval"
+  | "updating_card"
+  | "done";
+
+export interface Task {
+  // ...기존 필드
+  phase: TaskPhase;
+  allowedPaths: string[] | null;       // Gate 1 승인 후 확정
+  diffSummary: string | null;          // applying 완료 후 git diff
+  testCommand: string | null;          // Gate 2에서 선택
+  testResult: { exitCode: number; stdout: string; stderr: string } | null;
+}
+```
+
+`kind`(`plan`/`execute`/`import_cards`)는 그대로 두되, 4단계 파이프라인은 이 두 kind를 순서대로 엮어서 호출하는 **오케스트레이션 레이어**로 구현한다(`task-runner.ts` 위에 `task-pipeline.ts` 같은 모듈 추가하는 방향 제안).
+
+## 5. 승인 게이트 3곳
+
+| Gate | 보여주는 것 | 승인하면 |
+| --- | --- | --- |
+| 1. 계획 승인 | plan 결과 텍스트 + 추출된 파일 목록(수정 가능) | 목록을 `allowedPaths`로 확정, `applying`으로 전환 |
+| 2. 테스트 실행 승인 | 실제 `git diff` + 선택할 테스트 명령(allowlist 중) | 선택한 명령으로 `run_project_tests` 실행 |
+| 3. 카드 반영 승인 | 테스트 결과 + diff 요약 + 반영될 카드 상태/Todo | `cards.json`에 실제로 반영 |
+
+**파일 목록 추출 방법**: plan 프롬프트 끝에 "수정할 파일 경로를 ` ```files ` 코드블록에 한 줄씩 나열하라"는 지시를 추가해 정규식으로 안전하게 추출한다(자유 텍스트 NLP 파싱 대신). 추출된 각 경로는 `resolveProjectFile`과 동일한 방식으로 프로젝트 루트 하위인지 검증하고, 벗어나면 제거하고 사용자에게 알린다.
+
+## 6. MCP 도구 역할 변경
+
+- `get_card_context`: 변경 없음(읽기, 모든 phase에서 허용).
+- `update_card_status`: **`applying` 세션의 `allowedTools`에서 제외**한다. CLI가 작업 중간에 임의로 카드 상태를 바꾸지 못하게 막고, 카드 상태/진행도 반영은 Gate 3 승인 후 ThinkFlow 오케스트레이터가 직접 쓴다. (수동 대화형으로 카드 상태만 바꾸고 싶은 경우를 위해 도구 자체는 유지하되, 파이프라인 중에는 비활성화.)
+
+## 7. allowedPaths 강제 — 검증 완료, 구현됨
+
+> **상태: 구현 완료 (2026-12-01).** 아래는 PoC로 확인한 실제 동작과 최종 방식이다.
+
+처음 가정("`Edit`/`Write`를 승인된 glob만 `allow`, 나머지는 `deny`" — deny-all + allow-specific)은 **틀렸다.** Claude Code는 권한 규칙을 `deny → ask → allow` 순서로 평가하고 **먼저 매칭되는 규칙이 특정도와 무관하게 즉시 이긴다** — 그래서 `deny: ["Edit(**)"]`가 있으면 `allow: ["Edit(src/foo/**)"]`가 있어도 그 경로까지 막힌다.
+
+**실제로 동작하는 방식**: `--permission-mode dontAsk`(명시적으로 허용되지 않은 호출은 전부 거부) + `permissions.allow`에 허용 경로만 `Edit(<path>)` 형태로 등록(`Write`/`NotebookEdit`도 `Edit` 규칙으로 매칭됨). 스크래치 폴더에서 두 번(원시 CLI 호출, 실제 `run-claude-code.ts`/`permission-settings.ts` 코드를 통한 호출) 재현해 확인했다 — 허용한 파일만 수정되고, 나머지는 응답의 `permission_denials` 필드에 거부 기록이 남으며 Claude Code가 우회를 시도하지 않고 스스로 보고했다.
+
+구현: `permission-settings.ts`(1회성 `--settings` 파일 생성/삭제), `run-claude-code.ts`(`dontAsk` 모드, `--settings` 플래그, `permission_denials` 파싱), `task-runner.ts`(Gate 1에서 승인된 `allowedPaths`가 있으면 `dontAsk`+설정 파일 사용, 없으면 기존 `acceptEdits`로 폴백, 차단된 시도는 Task의 `resultText`에 덧붙여 기록).
+
+남은 한계(차후 과제): Bash 도구로 `sed -i`/`node -e` 등을 실행하면 Edit 규칙을 우회할 수 있는지는 아직 별도로 검증하지 않았다 — 지금은 execute 세션의 `--allowedTools`에 Bash를 올리지 않고 있어 당장 노출된 경로는 아니지만, 이후 테스트 실행(Gate 2)에서 Bash 허용이 늘어나면 다시 점검해야 한다.
+
+## 8. Git 전제 조건
+
+`applying` 진입 직전에 프로젝트 루트의 git 상태를 확인한다.
+
+- uncommitted 변경이 있으면 Gate 1 승인 화면에 경고를 같이 띄우고 "계속/중단"을 선택하게 한다(규칙: LOCAL-BRIDGE-SECURITY.md "파일 변경 전 확인").
+- 루트가 git 저장소가 아니면(새로 만든 프로젝트 등) 자동으로 `git init`하지 않고, 사용자에게 먼저 물어본다.
+
+## 9. 테스트 allowlist
+
+`project.json`에 필드를 추가한다.
+
+```json
+{
+  "testCommands": [
+    { "label": "단위 테스트", "command": "npm test", "timeoutMs": 120000 },
+    { "label": "린트", "command": "npm run lint", "timeoutMs": 60000 }
+  ]
+}
+```
+
+Gate 2에서는 이 목록 중에서만 고를 수 있다. 임의 셸 명령 입력은 받지 않는다(규칙 5).
+
+## 10. 테스트 실패 처리
+
+자동 재시도 없이, 실패 로그를 항상 사용자에게 보여주고 3가지 선택지를 준다.
+
+- **재시도**: 에러 로그를 다음 `apply` 프롬프트에 포함해 `applying`으로 되돌림.
+- **중단**: 카드 상태를 `blocked`로 전환하고 파이프라인 종료.
+- **수동 반영**: 테스트는 실패했지만 사용자가 직접 판단해 `in_progress`로만 남기고 종료(자동으로 `done` 처리는 하지 않음).
+
+## 11. RAG 확장 포인트 (지금은 비움)
+
+plan 프롬프트를 만드는 로직을 순수 함수로 분리한다.
+
+```ts
+interface PlanContext {
+  card: Card;
+  connectedCards: Card[];
+  ragResults?: RagHit[]; // 3단계 전까지는 항상 undefined
+}
+
+function buildPlanPrompt(context: PlanContext): string { /* ... */ }
+```
+
+지금은 `ragResults`가 항상 비어 있는 채로 동작을 확정한다. 3단계(RAG)가 만들어지면 이 필드만 채워 넣으면 되고, 기존 파이프라인 구조는 바꾸지 않는다.
+
+**RAG 전/후 비교를 위한 로깅**: 각 Task의 `plan` 단계 로그에 "실제로 프롬프트에 들어간 context 전체"(카드 정보, 연결된 카드, `ragResults` 유무)를 저장해둔다. 나중에 RAG가 생기면 같은 카드로 RAG on/off 두 버전을 돌려서 계획 품질 차이를 직접 비교하는 실험을 바로 할 수 있다 — 이게 사용자가 RAG의 효과를 직접 체감하며 배우려는 목적에 맞는 구조다.
+
+## 12. 로그 / 멱등성 포맷
+
+`.thinkflow/logs/tasks/<taskId>.json`에 phase 전환마다 append:
+
+```json
+{
+  "phase": "applying",
+  "startedAt": "2026-12-01T10:00:00Z",
+  "finishedAt": "2026-12-01T10:02:11Z",
+  "input": { "allowedPaths": ["src/foo.ts"] },
+  "output": { "diffPath": ".thinkflow/logs/diffs/<taskId>.diff" },
+  "approvedAt": "2026-12-01T10:00:30Z"
+}
+```
+
+재시작 시 오케스트레이터는 **마지막으로 완료된 phase**를 읽어서 그 이후부터만 재실행한다. 이미 완료된 phase(예: plan이 이미 끝나 있으면)는 Claude Code를 다시 호출하지 않는다.
+
+## 13. 열린 질문 / 구현 전에 확인할 것
+
+- [x] 7절의 Claude Code permission 설정이 실제로 기대대로 동작하는지 PoC 확인 — 완료, `dontAsk`+`allow`로 확인됨.
+- [ ] Bash 도구를 통한 Edit 규칙 우회 가능성(7절 "남은 한계") — Gate 2에서 테스트 명령 실행을 붙일 때 같이 점검.
+- [ ] 프로젝트가 git 저장소가 아닐 때 `git init` 제안 UX 확정.
+- [ ] diff가 너무 길 때 Gate 2/3 UI에 어떻게 요약해서 보여줄지(전체 diff vs `--stat`).
+
+## 14. 구현 순서 제안
+
+1. ~~`Task`에 `phase`/`allowedPaths`/`diffSummary`/`testCommand`/`testResult` 필드 추가 + 마이그레이션.~~ (완료)
+2. ~~Gate 1(계획 승인 + 파일 목록 추출)까지만 먼저 구현하고 화면에서 확인.~~ (완료)
+3. ~~allowedPaths 강제 PoC(7절) → 되면 `applying`에 적용, 안 되면 사후검증 폴백 구현.~~ (완료 — `dontAsk`+`permissions.allow`로 구현)
+4. Git 상태 확인(8절) 붙이기.
+5. 테스트 allowlist(9절) + Gate 2 + `testing` 구현.
+6. Gate 3 + 카드 반영 + `update_card_status` 파이프라인 제외(6절).
+7. 테스트 실패 3분기(10절) 구현.
+8. 로그/멱등성(12절) 전체 phase에 소급 적용, 재시작 복구 테스트.
+9. (3단계 RAG 완성 후) `ragResults` 채워서 A/B 비교.
