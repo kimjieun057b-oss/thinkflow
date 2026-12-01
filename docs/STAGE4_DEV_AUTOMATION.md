@@ -1,6 +1,6 @@
 # ThinkFlow — 4단계(개발 자동화) 설계 초안
 
-> **상태: 설계 단계, 미구현.** `PRD.md` 10장 로드맵의 4단계("카드 단위 코드 작업과 검증")를 구현하기 전에 정리한 세부 설계 문서다. 로드맵상 3단계(RAG)가 먼저지만, RAG는 사용자가 직접 설계·학습할 예정이라 의도적으로 보류된 상태다(`CLAUDE.md` 참고). 이 문서는 **RAG 없이도 동작하는 파이프라인**을 먼저 설계하고, RAG가 들어갈 자리를 비워 둔 뒤, 나중에 RAG 적용 전/후를 직접 비교해보는 것을 목표로 한다.
+> **상태: 14절의 구현 순서 1~8단계 전부 완료 (2026-12-01).** RAG 없이 동작하는 Gate 1~3 파이프라인(계획 승인 → 파일 범위 강제 → Git 상태 확인 → 테스트 실행 → 카드 반영 → 실패 시 재시도/중단/수동반영 → 서버 재시작 복구)까지 구현됐다. 로드맵상 3단계(RAG)가 먼저지만, RAG는 사용자가 직접 설계·학습할 예정이라 의도적으로 보류된 상태다(`CLAUDE.md` 참고). 이 문서는 **RAG 없이도 동작하는 파이프라인**을 먼저 설계·구현하고, RAG가 들어갈 자리(11절)를 비워 둔 뒤, 나중에 RAG 적용 전/후를 직접 비교해보는 것을 목표로 했다. 구현 과정에서 실제 구조와 안 맞았던 부분(7절 allowedPaths 강제 방식, 10절 재시도 모델, 12절 로그 포맷)은 설계를 실제에 맞게 고쳤다 — 아래 각 절의 "구현 완료" 표시를 따라가면 무엇이 왜 바뀌었는지 볼 수 있다.
 
 관련 문서: [AI-INTEGRATION.md](../.claude/rules/AI-INTEGRATION.md), [DATA-AND-TRANSACTIONS.md](../.claude/rules/DATA-AND-TRANSACTIONS.md), [LOCAL-BRIDGE-SECURITY.md](../.claude/rules/LOCAL-BRIDGE-SECURITY.md), [HARNESS_GUIDE.md](HARNESS_GUIDE.md), [API.md](API.md)
 
@@ -171,20 +171,18 @@ function buildPlanPrompt(context: PlanContext): string { /* ... */ }
 
 ## 12. 로그 / 멱등성 포맷
 
-`.thinkflow/logs/tasks/<taskId>.json`에 phase 전환마다 append:
+> **상태: 구현 완료 (2026-12-01), 당초 설계보다 단순화함.**
 
-```json
-{
-  "phase": "applying",
-  "startedAt": "2026-12-01T10:00:00Z",
-  "finishedAt": "2026-12-01T10:02:11Z",
-  "input": { "allowedPaths": ["src/foo.ts"] },
-  "output": { "diffPath": ".thinkflow/logs/diffs/<taskId>.diff" },
-  "approvedAt": "2026-12-01T10:00:30Z"
-}
-```
+초안에서는 `.thinkflow/logs/tasks/<taskId>.json`에 phase 전환마다 별도 로그를 append하는 방식을 썼다. 실제로 구현해보니 **그런 별도 로그가 따로 필요하지 않았다** — 2~7단계를 만드는 동안 모든 phase 전환 함수(`setPlanFileCandidates`/`approvePlanFiles`/`markAwaitingTestApproval`/`startTesting`/`completeTesting`/`finalizeTask` 등, `task-store.ts`)가 전환이 일어날 때마다 이미 `tasks.json`(`.thinkflow/logs/tasks.json`)에 즉시 써왔다. 즉 "지금 어느 phase까지 완료됐는지"가 이미 매번 디스크에 내려가 있는 상태였다 — 그 자체가 멱등성의 기반이다.
 
-재시작 시 오케스트레이터는 **마지막으로 완료된 phase**를 읽어서 그 이후부터만 재실행한다. 이미 완료된 phase(예: plan이 이미 끝나 있으면)는 Claude Code를 다시 호출하지 않는다.
+그래서 남은 진짜 문제는 "서버가 죽으면 phase를 다음으로 넘겨줄 백그라운드 작업도 같이 사라진다"는 것뿐이었다. plan/execute 호출 중(`status: "running"`)이나 테스트 실행 중(`phase: "testing"`)에 서버가 죽으면, 그 Task는 디스크에 "진행 중"으로 영원히 남는다 — 아무도 끝내주지 않기 때문이다.
+
+**구현**: Next.js의 `instrumentation.ts`(서버가 뜰 때 정확히 한 번 호출됨)에서 `recoverAllStaleTasks()`를 호출한다. 등록된 모든 프로젝트를 훑어서:
+
+- `status === "running"` → `"failed"`로 마감하고 "서버가 재시작되어 이 작업이 중단되었습니다. 다시 시도해 주세요." 에러를 남긴다.
+- `phase === "testing"` → **마지막으로 완료된 phase인 `"awaiting_test_approval"`로 되돌린다**(`testCommand`/`testResult`는 비움) — 사용자가 다시 테스트 명령을 고를 수 있게.
+
+둘 다 "이미 끝난 phase를 다시 Claude Code나 테스트 명령으로 재실행"하지 않는다 — 그냥 "마지막으로 사용자가 확인했던 지점"으로 되돌리고, 사용자가 명시적으로 다시 시도하게 한다(설계 문서 10절의 "자동 재시도 없음" 원칙과 같은 방향). 가짜로 "running" 상태 2개(일반 호출 중단, 테스트 중단)와 멈추지 않은 정상 Task 1개를 만들어 서버 재시작을 흉내 낸 스크래치 프로젝트로 재현 테스트했다 — 멈춘 것만 정리되고, 정상 Task는 그대로였다.
 
 ## 13. 열린 질문 / 구현 전에 확인할 것
 
@@ -202,5 +200,5 @@ function buildPlanPrompt(context: PlanContext): string { /* ... */ }
 5. ~~테스트 allowlist(9절) + Gate 2 UI(diff + 명령 선택) + `testing` 실행.~~ (완료)
 6. ~~Gate 3 + 카드 반영 + `update_card_status` 파이프라인 제외(6절).~~ (완료)
 7. ~~테스트 실패 3분기(10절) 구현.~~ (완료)
-8. 로그/멱등성(12절) 전체 phase에 소급 적용, 재시작 복구 테스트.
+8. ~~로그/멱등성(12절) 전체 phase에 소급 적용, 재시작 복구 테스트.~~ (완료 — `instrumentation.ts` + `recoverAllStaleTasks`)
 9. (3단계 RAG 완성 후) `ragResults` 채워서 A/B 비교.

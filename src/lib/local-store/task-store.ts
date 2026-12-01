@@ -297,6 +297,48 @@ export async function cancelTask(projectId: string, taskId: string): Promise<Tas
   return updated;
 }
 
+/**
+ * 서버가 막 시작된 시점에 호출한다(instrumentation.ts). 이전 서버 프로세스가 죽으면서
+ * 그 Task를 끝낼 백그라운드 작업도 함께 사라졌을 수 있는 두 경우를 정리한다:
+ * - status가 "running"(plan/execute/import_cards CLI 호출 중): "failed"로 마감한다.
+ * - phase가 "testing"(테스트 명령 실행 중): 마지막으로 완료된 phase인
+ *   "awaiting_test_approval"로 되돌린다 — 사용자가 다시 테스트를 고를 수 있게.
+ * 둘 다 이미 완료된 phase를 다시 호출하지 않고, 사용자가 명시적으로 다시 시도하게 한다
+ * (docs/STAGE4_DEV_AUTOMATION.md 12절 "멱등성").
+ */
+export async function recoverStaleTasksForRoot(rootPath: string): Promise<number> {
+  const tasks = await readTasks(rootPath);
+  let recovered = 0;
+
+  const updated = tasks.map((task) => {
+    if (task.status === "running") {
+      recovered += 1;
+      return {
+        ...task,
+        status: "failed" as const,
+        error: "서버가 재시작되어 이 작업이 중단되었습니다. 다시 시도해 주세요.",
+        updatedAt: now(),
+      };
+    }
+    if (task.phase === "testing") {
+      recovered += 1;
+      return {
+        ...task,
+        phase: "awaiting_test_approval" as const,
+        testCommand: null,
+        testResult: null,
+        updatedAt: now(),
+      };
+    }
+    return task;
+  });
+
+  if (recovered > 0) {
+    await writeTasks(rootPath, updated);
+  }
+  return recovered;
+}
+
 export async function getTask(projectId: string, taskId: string): Promise<Task | null> {
   const entry = await getRegistryEntry(projectId);
   if (!entry) return null;
