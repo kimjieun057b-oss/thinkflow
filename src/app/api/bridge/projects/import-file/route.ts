@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 
 import { UnsafeProjectPathError } from "@/lib/local-store/paths";
-import { createProject, restoreProjectCardsAndConnections } from "@/lib/local-store/project-data";
+import {
+  createProject,
+  ProjectRootNotFoundError,
+  restoreProjectCardsAndConnections,
+} from "@/lib/local-store/project-data";
 import { importProjectFileSchema } from "@/lib/validations/project";
 
 // 다른 컴퓨터(또는 같은 컴퓨터)에서 내보낸 ThinkFlow 프로젝트 파일(.json)을 업로드해
@@ -15,7 +19,12 @@ export async function POST(request: Request) {
   }
 
   try {
-    const project = await createProject({ name: parsed.data.name, goal: parsed.data.goal });
+    const project = await createProject({
+      name: parsed.data.name,
+      goal: parsed.data.goal,
+      rootPath: parsed.data.rootPath,
+      requireExistingRoot: !!parsed.data.rootPath,
+    });
     const restored = await restoreProjectCardsAndConnections(
       project.id,
       parsed.data.cards,
@@ -29,6 +38,9 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof UnsafeProjectPathError) {
       return NextResponse.json({ error: error.message }, { status: 403 });
+    }
+    if (error instanceof ProjectRootNotFoundError) {
+      return NextResponse.json({ error: error.message }, { status: 404 });
     }
     const message = error instanceof Error ? error.message : "파일로 프로젝트를 만들지 못했습니다.";
     return NextResponse.json({ error: message }, { status: 409 });

@@ -31,6 +31,7 @@ export default function NewProjectFromFilePage() {
   const [parsed, setParsed] = useState<ProjectExportFile | null>(null);
   const [name, setName] = useState("");
   const [goal, setGoal] = useState("");
+  const [rootPath, setRootPath] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -78,6 +79,7 @@ export default function NewProjectFromFilePage() {
     setParsed(null);
     setName("");
     setGoal("");
+    setRootPath("");
     setError(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
@@ -98,6 +100,7 @@ export default function NewProjectFromFilePage() {
           goal,
           cards: parsed.cards,
           connections: parsed.connections,
+          rootPath: rootPath || undefined,
         }),
       });
       const data = await response.json();
@@ -173,6 +176,20 @@ export default function NewProjectFromFilePage() {
                   onChange={(e) => setGoal(e.target.value)}
                   placeholder="이 프로젝트로 해결하려는 문제나 목표를 적어 주세요."
                 />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="rootPath">로컬 경로 (선택)</Label>
+                <Input
+                  id="rootPath"
+                  value={rootPath}
+                  onChange={(e) => setRootPath(e.target.value)}
+                  placeholder="이 카드들이 실제로 가리키는 코드 폴더 경로. 비워두면 홈 폴더 아래 ThinkFlowProjects에 새로 생성됩니다"
+                />
+                <p className="text-xs text-muted-foreground">
+                  파일에는 카드/연결 정보만 들어있고 코드는 포함되지 않습니다. 이미 로컬에 있는
+                  프로젝트 폴더의 카드를 다시 불러오는 경우, 그 폴더 경로를 적어야 같은 코드를
+                  가리키게 됩니다.
+                </p>
               </div>
               {error && <p className="text-sm text-destructive">{error}</p>}
             </CardContent>

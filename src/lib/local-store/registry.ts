@@ -49,3 +49,15 @@ export async function getRegistryEntry(id: string): Promise<ProjectRegistryEntry
   const entries = await readRegistry();
   return entries.find((e) => e.id === id) ?? null;
 }
+
+export async function updateRegistryEntryRootPath(id: string, rootPath: string): Promise<boolean> {
+  const entries = await readRegistry();
+  const idx = entries.findIndex((e) => e.id === id);
+  if (idx === -1) return false;
+  if (entries.some((e, i) => i !== idx && e.rootPath === rootPath)) {
+    throw new Error("이미 다른 프로젝트가 등록된 경로입니다.");
+  }
+  entries[idx] = { ...entries[idx], rootPath };
+  await writeRegistry(entries);
+  return true;
+}

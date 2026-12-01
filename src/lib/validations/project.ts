@@ -32,6 +32,8 @@ export const updateProjectSchema = z.object({
   name: z.string().trim().min(1).max(200).optional(),
   goal: z.string().trim().max(2000).optional(),
   testCommands: z.array(testCommandSchema).max(10).optional(),
+  // 있으면 프로젝트 폴더 자체를 이 경로로 옮긴다(moveProjectRoot).
+  rootPath: z.string().trim().min(1).max(1000).optional(),
 });
 
 // 프로젝트를 파일로 내보내고(export) 다시 불러올(import) 때 쓰는 스키마.
@@ -82,4 +84,6 @@ export const importProjectFileSchema = z.object({
   goal: z.string().trim().max(2000).default(""),
   cards: z.array(exportCardSchema).max(500).default([]),
   connections: z.array(exportConnectionSchema).max(1000).default([]),
+  // 비워두면 createProject가 홈 디렉터리 기준 기본 경로를 사용한다 (createProjectSchema와 동일).
+  rootPath: z.string().trim().max(1000).optional(),
 });

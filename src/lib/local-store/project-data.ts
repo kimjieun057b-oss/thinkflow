@@ -15,6 +15,7 @@ import {
   getRegistryEntry,
   readRegistry,
   removeRegistryEntry,
+  updateRegistryEntryRootPath,
 } from "./registry";
 import type {
   Card,
@@ -27,6 +28,59 @@ import type {
 
 function now(): string {
   return new Date().toISOString();
+}
+
+export class ProjectRootNotFoundError extends Error {
+  constructor(rootPath: string) {
+    super(`지정한 경로를 찾을 수 없습니다: ${rootPath}`);
+    this.name = "ProjectRootNotFoundError";
+  }
+}
+
+export class ProjectPathConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ProjectPathConflictError";
+  }
+}
+
+async function isExistingDirectory(targetPath: string): Promise<boolean> {
+  try {
+    const stat = await fs.stat(targetPath);
+    return stat.isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+async function isEmptyDirectory(targetPath: string): Promise<boolean> {
+  try {
+    const entries = await fs.readdir(targetPath);
+    return entries.length === 0;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
+    throw error;
+  }
+}
+
+// 프로젝트 폴더(실제 코드 + .thinkflow 메타데이터) 전체를 새 위치로 옮긴다. 같은 드라이브면
+// rename 한 번으로 끝나지만, 드라이브가 다르면 rename이 EXDEV로 실패하므로 복사 후 원본을
+// 지우는 방식으로 대체한다.
+async function moveDirectory(from: string, to: string): Promise<void> {
+  await fs.mkdir(path.dirname(to), { recursive: true });
+  // 대상이 이미 존재하면(비어있음은 호출자가 보장) rename 전에 지워야 OS별 동작 차이를 피할 수 있다.
+  try {
+    await fs.rmdir(to);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  try {
+    await fs.rename(from, to);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
+    await fs.cp(from, to, { recursive: true });
+    await fs.rm(from, { recursive: true, force: true });
+  }
 }
 
 function slugify(name: string): string {
@@ -104,6 +158,9 @@ export async function createProject(input: {
   name: string;
   goal: string;
   rootPath?: string;
+  // 파일 가져오기처럼 "이미 존재하는 코드 폴더를 가리켜야 하는" 경우에 쓴다. true인데
+  // 경로가 없으면 조용히 새 폴더를 만드는 대신 에러를 낸다(오타로 빈 폴더가 생기는 것을 방지).
+  requireExistingRoot?: boolean;
 }): Promise<ProjectMeta> {
   const rootPath = input.rootPath?.trim()
     ? input.rootPath.trim()
@@ -111,6 +168,10 @@ export async function createProject(input: {
 
   assertAbsoluteRootPath(rootPath);
   const normalizedRoot = path.resolve(rootPath);
+
+  if (input.requireExistingRoot && !(await isExistingDirectory(normalizedRoot))) {
+    throw new ProjectRootNotFoundError(normalizedRoot);
+  }
 
   const id = randomUUID();
   const timestamp = now();
@@ -226,6 +287,59 @@ export async function updateProject(
 
   const updated: ProjectMeta = { ...meta, ...patch, updatedAt: now() };
   await writeProjectMeta(entry.rootPath, updated);
+  return updated;
+}
+
+/**
+ * 프로젝트의 로컬 경로를 바꾼다. 두 가지 경우를 구분한다:
+ * - 새 경로에 이미 이 프로젝트의 project.json(같은 id)이 있으면: 사용자가 폴더를 직접
+ *   옮겼거나(다른 컴퓨터 등) 이미 그 자리에 있다는 뜻이므로, 포인터만 그 경로로 맞춘다.
+ * - 새 경로가 비어 있으면(또는 아직 없으면): 기존 루트 폴더 전체(코드 + .thinkflow)를
+ *   실제로 옮긴다.
+ * 그 외(이미 다른 내용이 있는 경로)는 거부한다 — 되돌리기 어려운 덮어쓰기를 막는다.
+ */
+export async function moveProjectRoot(
+  projectId: string,
+  rawNewRootPath: string,
+): Promise<ProjectMeta> {
+  assertAbsoluteRootPath(rawNewRootPath);
+  const newRoot = path.resolve(rawNewRootPath);
+
+  const entry = await getRegistryEntry(projectId);
+  if (!entry) throw new Error("프로젝트를 찾을 수 없습니다.");
+  const oldRoot = path.resolve(entry.rootPath);
+
+  if (newRoot === oldRoot) {
+    const meta = await readProjectMeta(oldRoot);
+    if (!meta) throw new Error("프로젝트를 찾을 수 없습니다.");
+    return meta;
+  }
+
+  const existingMetaAtNewRoot = await readProjectMeta(newRoot);
+  if (existingMetaAtNewRoot) {
+    if (existingMetaAtNewRoot.id !== projectId) {
+      throw new ProjectPathConflictError("해당 경로에는 이미 다른 프로젝트가 있습니다.");
+    }
+    const synced: ProjectMeta = { ...existingMetaAtNewRoot, rootPath: newRoot, updatedAt: now() };
+    await writeProjectMeta(newRoot, synced);
+    await updateRegistryEntryRootPath(projectId, newRoot);
+    return synced;
+  }
+
+  if (!(await isEmptyDirectory(newRoot))) {
+    throw new ProjectPathConflictError(
+      "대상 폴더가 비어 있지 않습니다. 빈 폴더나 이 프로젝트가 이미 있는 경로를 지정해 주세요.",
+    );
+  }
+
+  const currentMeta = await readProjectMeta(oldRoot);
+  if (!currentMeta) throw new Error("프로젝트를 찾을 수 없습니다.");
+
+  await moveDirectory(oldRoot, newRoot);
+
+  const updated: ProjectMeta = { ...currentMeta, rootPath: newRoot, updatedAt: now() };
+  await writeProjectMeta(newRoot, updated);
+  await updateRegistryEntryRootPath(projectId, newRoot);
   return updated;
 }
 
