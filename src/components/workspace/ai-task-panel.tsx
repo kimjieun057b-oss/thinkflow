@@ -240,7 +240,9 @@ export function AiTaskPanel({
     }
   }
 
-  async function handleExecute() {
+  async function handleExecute(
+    previousFailure?: { command: string; exitCode: number; stdout: string; stderr: string },
+  ) {
     setError(null);
     setTestCommands(null);
     setSelectedCommandId(null);
@@ -248,13 +250,27 @@ export function AiTaskPanel({
     try {
       const { task } = await requestJson<{ task: Task }>(
         `/api/bridge/projects/${projectId}/cards/${cardId}/execute`,
-        { method: "POST", body: JSON.stringify({ allowedPaths: planTask?.allowedPaths ?? [] }) },
+        {
+          method: "POST",
+          body: JSON.stringify({ allowedPaths: planTask?.allowedPaths ?? [], previousFailure }),
+        },
       );
       setExecuteTask(task);
       pollTask(task.id, setExecuteTask);
     } catch (err) {
       setError(err instanceof Error ? err.message : "실행에 실패했습니다.");
     }
+  }
+
+  // Gate 3 "재시도": 직전 테스트 실패 로그를 그대로 넘겨 같은 파일 범위에서 다시 시도한다.
+  function handleRetryExecute() {
+    if (!executeTask?.testResult || !executeTask.testCommand) return;
+    void handleExecute({
+      command: executeTask.testCommand,
+      exitCode: executeTask.testResult.exitCode,
+      stdout: executeTask.testResult.stdout,
+      stderr: executeTask.testResult.stderr,
+    });
   }
 
   async function handleRunTest() {
@@ -272,12 +288,13 @@ export function AiTaskPanel({
     }
   }
 
-  async function handleFinalize(applyStatus: boolean) {
+  /** Gate 3 마감: status를 주면 카드에 반영(onUpdateCard)한 뒤, Task를 "done"으로 닫는다. */
+  async function handleFinalize(status: CardStatus | null) {
     if (!executeTask) return;
     setError(null);
     try {
-      if (applyStatus) {
-        onUpdateCard({ status: cardStatusValue });
+      if (status) {
+        onUpdateCard({ status });
       }
       const { task } = await requestJson<{ task: Task }>(
         `/api/bridge/projects/${projectId}/tasks/${executeTask.id}/finalize`,
@@ -393,7 +410,7 @@ export function AiTaskPanel({
           <button
             type="button"
             className="tf-btn tf-btnDark"
-            onClick={handleExecute}
+            onClick={() => handleExecute()}
             disabled={executeTask?.status === "running"}
           >
             {executeTask?.status === "running" ? "실행 중..." : "이 계획대로 실행"}
@@ -471,29 +488,60 @@ export function AiTaskPanel({
             <pre className="tf-cdAiDiff tf-cdAiDiffError">{executeTask.testResult.stderr}</pre>
           )}
 
-          <p className="tf-cdAiNote">
-            테스트 결과가 확인됐습니다. 카드 상태를 바꿔서 반영하거나, 건너뛰고 나중에 직접
-            바꿀 수 있습니다.
-          </p>
-          <select
-            className="tf-cdSelect"
-            value={cardStatusValue}
-            onChange={(e) => setCardStatusChoice(e.target.value as CardStatus)}
-          >
-            {CARD_STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {CARD_STATUS_LABEL[status]}
-              </option>
-            ))}
-          </select>
-          <div className="tf-cdAiGateActions">
-            <button type="button" className="tf-btn tf-btnDark" onClick={() => handleFinalize(true)}>
-              카드에 반영
-            </button>
-            <button type="button" className="tf-btn" onClick={() => handleFinalize(false)}>
-              건너뛰기
-            </button>
-          </div>
+          {executeTask.testResult.exitCode === 0 ? (
+            <>
+              <p className="tf-cdAiNote">
+                테스트 결과가 확인됐습니다. 카드 상태를 바꿔서 반영하거나, 건너뛰고 나중에
+                직접 바꿀 수 있습니다.
+              </p>
+              <select
+                className="tf-cdSelect"
+                value={cardStatusValue}
+                onChange={(e) => setCardStatusChoice(e.target.value as CardStatus)}
+              >
+                {CARD_STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {CARD_STATUS_LABEL[status]}
+                  </option>
+                ))}
+              </select>
+              <div className="tf-cdAiGateActions">
+                <button
+                  type="button"
+                  className="tf-btn tf-btnDark"
+                  onClick={() => handleFinalize(cardStatusValue)}
+                >
+                  카드에 반영
+                </button>
+                <button type="button" className="tf-btn" onClick={() => handleFinalize(null)}>
+                  건너뛰기
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="tf-cdAiNote">
+                테스트가 실패했습니다. 다시 시도하거나, 중단하고 보류로 남기거나, 직접 판단해서
+                &ldquo;진행 중&rdquo;으로만 남길 수 있습니다(테스트가 실패했으니 자동으로 완료
+                처리하지는 않습니다).
+              </p>
+              <div className="tf-cdAiGateActions">
+                <button type="button" className="tf-btn tf-btnDark" onClick={handleRetryExecute}>
+                  재시도
+                </button>
+                <button type="button" className="tf-btn" onClick={() => handleFinalize("blocked")}>
+                  중단(보류로 반영)
+                </button>
+                <button
+                  type="button"
+                  className="tf-btn"
+                  onClick={() => handleFinalize("in_progress")}
+                >
+                  수동 반영(진행 중으로)
+                </button>
+              </div>
+            </>
+          )}
         </div>
       )}
 

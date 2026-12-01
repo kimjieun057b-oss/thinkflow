@@ -143,11 +143,13 @@ Gate 2가 아직 없어서 **지금은 이 목록을 실제로 실행하는 곳�
 
 ## 10. 테스트 실패 처리
 
+> **상태: 구현 완료 (2026-12-01).**
+
 자동 재시도 없이, 실패 로그를 항상 사용자에게 보여주고 3가지 선택지를 준다.
 
-- **재시도**: 에러 로그를 다음 `apply` 프롬프트에 포함해 `applying`으로 되돌림.
-- **중단**: 카드 상태를 `blocked`로 전환하고 파이프라인 종료.
-- **수동 반영**: 테스트는 실패했지만 사용자가 직접 판단해 `in_progress`로만 남기고 종료(자동으로 `done` 처리는 하지 않음).
+- **재시도**: 직전 테스트의 명령·종료 코드·stdout/stderr(각 3천 자로 자름)를 새 execute 프롬프트에 포함해, **같은 `allowedPaths` 범위로 execute를 다시 호출**한다(`runCardTask`의 `previousFailure` 옵션, `/cards/[cardId]/execute`에 `previousFailure` 바디로 전달). 설계 초안에서는 "같은 Task를 `applying`으로 되돌린다"고 썼지만, 실제로는 execute마다 별도 Task를 만드는 지금 구조에 맞춰 **새 execute Task를 만들어 Gate 2부터 다시 진행**하는 쪽으로 구현했다 — 이전 실패 기록은 지난 Task로 그대로 남아 이력이 된다.
+- **중단**: "중단(보류로 반영)" 버튼이 카드 상태를 `blocked`로 바꾸고(`onUpdateCard`) Task를 `done`으로 마감한다.
+- **수동 반영**: "수동 반영(진행 중으로)" 버튼이 카드 상태를 `in_progress`로만 바꾸고 마감한다 — 테스트가 실패했으므로 `done`은 선택지에 없다(성공 시의 자유 선택 드롭다운과 달리, 실패 시 UI에는 상태 선택 자체를 제공하지 않는다).
 
 ## 11. RAG 확장 포인트 (지금은 비움)
 
@@ -199,6 +201,6 @@ function buildPlanPrompt(context: PlanContext): string { /* ... */ }
 4. ~~Git 상태 확인(8절) 붙이기.~~ (완료 — Gate 1 화면에 경고 + `git init` 버튼)
 5. ~~테스트 allowlist(9절) + Gate 2 UI(diff + 명령 선택) + `testing` 실행.~~ (완료)
 6. ~~Gate 3 + 카드 반영 + `update_card_status` 파이프라인 제외(6절).~~ (완료)
-7. 테스트 실패 3분기(10절) 구현.
+7. ~~테스트 실패 3분기(10절) 구현.~~ (완료)
 8. 로그/멱등성(12절) 전체 phase에 소급 적용, 재시작 복구 테스트.
 9. (3단계 RAG 완성 후) `ragResults` 채워서 A/B 비교.

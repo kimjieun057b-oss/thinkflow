@@ -20,7 +20,27 @@ import { runClaudeCode } from "./run-claude-code";
 // 기존 상태 선택 UI를 통해) 반영하며, CLI가 작업 중간에 임의로 바꾸지 못하게 한다.
 const MCP_TOOL_NAMES = [`mcp__${MCP_SERVER_KEY}__get_card_context`];
 
-function buildPrompt(card: Card, kind: TaskKind, projectId: string, allowedPaths?: string[]): string {
+/** Gate 3 "재시도"에서 넘어오는, 직전 테스트 실패 정보. */
+export interface PreviousTestFailure {
+  command: string;
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+}
+
+const MAX_RETRY_LOG_CHARS = 3_000;
+
+function truncateForPrompt(text: string): string {
+  return text.length > MAX_RETRY_LOG_CHARS ? `${text.slice(0, MAX_RETRY_LOG_CHARS)}\n...(생략)` : text;
+}
+
+function buildPrompt(
+  card: Card,
+  kind: TaskKind,
+  projectId: string,
+  allowedPaths?: string[],
+  previousFailure?: PreviousTestFailure,
+): string {
   const criteria = card.completionCriteria.length
     ? card.completionCriteria.map((c) => `- ${c}`).join("\n")
     : "(명시된 완료 조건 없음)";
@@ -62,7 +82,18 @@ path/to/file2.tsx
         .join("\n")}`
     : "";
 
-  return `${header}${scopeNote}
+  // Gate 3 "재시도": 이전 테스트 실패 로그를 그대로 알려주고, 같은 범위 안에서 고쳐보라고 한다.
+  const retryNote = previousFailure
+    ? `\n\n이전 시도에서 다음 테스트가 실패했습니다. 이 문제를 해결하도록 코드를 다시 고치세요(파일 범위는 여전히 위와 같습니다).
+명령: ${previousFailure.command}
+종료 코드: ${previousFailure.exitCode}
+stdout:
+${truncateForPrompt(previousFailure.stdout) || "(없음)"}
+stderr:
+${truncateForPrompt(previousFailure.stderr) || "(없음)"}`
+    : "";
+
+  return `${header}${scopeNote}${retryNote}
 
 승인된 작업입니다. 위 완료 조건과 Todo를 만족하도록 실제로 코드를 수정하세요. 작업을 마치면 무엇을 변경했는지와 어떻게 검증했는지(테스트 실행 여부 등)를 요약하세요. 가능하면 테스트를 실행하고 결과를 포함하세요.`;
 }
@@ -72,14 +103,14 @@ export async function runCardTask(
   projectId: string,
   cardId: string,
   kind: TaskKind,
-  options?: { allowedPaths?: string[] },
+  options?: { allowedPaths?: string[]; previousFailure?: PreviousTestFailure },
 ): Promise<Task | null> {
   const rootPath = await getProjectRootPath(projectId);
   const card = await getCard(projectId, cardId);
   if (!rootPath || !card) return null;
 
   const allowedPaths = options?.allowedPaths;
-  const prompt = buildPrompt(card, kind, projectId, allowedPaths);
+  const prompt = buildPrompt(card, kind, projectId, allowedPaths, options?.previousFailure);
   const task = await createTask(projectId, { cardId, kind, prompt, allowedPaths });
   if (!task) return null;
 
