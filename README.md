@@ -121,9 +121,9 @@ PRD([PRD.md](../PRD.md) 9.1절) 기준 기능 우선순위와 10장 로드맵을
 | F-03 다이어그램 UI                         | P0       | ✅ 완료   | 2026-11-27        | React Flow 캔버스, 기능 카드 노드, 연결 엣지, 카드 선택 시 상세 표시           |
 | F-04 카드 상세·Todo                        | P0       | ✅ 완료   | 2026-11-27        | 카드 설명·완료 조건·Todo·상태·진행도 표시 및 수정, Local Agent Bridge API 연동 |
 | F-05 Claude Code 연결                      | P0       | ✅ 완료   | 2026-11-29        | 카드 상세 패널에서 plan/execute 요청 → Task 폴링, 결과·비용 표시 (`ai-task-panel.tsx`) |
-| F-06 MCP 도구 1~2개                        | P1       | ✅ 완료   | 2026-11-29        | `get_card_context`(읽기), `update_card_status`(쓰기) 구현, `--allowedTools`로 승인 |
+| F-06 MCP 도구 1~2개                        | P1       | ✅ 완료   | 2026-11-29        | `get_card_context`(읽기), `update_card_status`(쓰기) 구현, `--allowedTools`로 승인. `update_card_status`는 2026-12-01부터 plan/execute 파이프라인에서는 제외(Gate 3가 기존 카드 수정 경로로 직접 처리), 수동 호출용으로만 남음 |
 | F-07 문서 검색                             | P1       | ⬜ 미착수 | —                 |                                                                                |
 | F-08 로컬 RAG                              | P1       | ⬜ 미착수 | —                 | Stage 3 — 사용자가 직접 설계·구현 예정 (자동 생성하지 않음)                     |
-| F-09 코드 작업 실행                        | P2       | 🟡 부분   | 2026-12-01        | Gate 1(계획 승인·파일 범위 추출), `dontAsk`+allow로 범위 밖 수정 차단, 승인 전 Git 상태 확인·`git init` 유도, Gate 2(diff 확인)까지 구현. Gate 3(카드 반영)·재시도 분기는 미구현 |
-| F-10 테스트·검증                           | P2       | 🟡 부분   | 2026-12-01        | 테스트 명령 allowlist, Gate 2에서 명령 선택·실행·결과(성공/실패, stdout/stderr) 표시까지 구현. 실패 시 재시도/중단/수동반영 분기와 카드 반영은 미구현 |
+| F-09 코드 작업 실행                        | P2       | 🟡 부분   | 2026-12-01        | Gate 1(계획 승인·파일 범위 추출), `dontAsk`+allow로 범위 밖 수정 차단, Git 상태 확인·`git init` 유도, Gate 2(diff 확인), Gate 3(카드 상태 반영)까지 구현. 테스트 실패 재시도 분기는 미구현 |
+| F-10 테스트·검증                           | P2       | 🟡 부분   | 2026-12-01        | 테스트 명령 allowlist, Gate 2에서 명령 선택·실행·결과 표시, Gate 3에서 결과 기반 카드 상태 반영까지 구현. 실패 시 재시도/중단/수동반영 3분기는 미구현 |
 | F-11 디자인 생성                           | P3       | ⬜ 미착수 | —                 |                                                                                |

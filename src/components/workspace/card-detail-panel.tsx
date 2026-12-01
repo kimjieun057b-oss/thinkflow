@@ -226,7 +226,12 @@ export function CardDetailPanel({
         />
       </div>
 
-      <AiTaskPanel key={card.id} projectId={projectId} cardId={card.id} />
+      <AiTaskPanel
+        key={card.id}
+        projectId={projectId}
+        cardId={card.id}
+        onUpdateCard={(patch) => onUpdateCard(patch)}
+      />
     </div>
   );
 }

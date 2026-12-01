@@ -15,10 +15,10 @@ import { removePermissionSettings, writePermissionSettings } from "./permission-
 import type { PermissionDenial } from "./run-claude-code";
 import { runClaudeCode } from "./run-claude-code";
 
-const MCP_TOOL_NAMES = [
-  `mcp__${MCP_SERVER_KEY}__get_card_context`,
-  `mcp__${MCP_SERVER_KEY}__update_card_status`,
-];
+// docs/STAGE4_DEV_AUTOMATION.md 6절: update_card_status는 이 파이프라인(plan/execute)
+// 호출에서 제외한다. 카드 상태 반영은 Gate 3 승인 후 사용자가 직접(card-detail-panel의
+// 기존 상태 선택 UI를 통해) 반영하며, CLI가 작업 중간에 임의로 바꾸지 못하게 한다.
+const MCP_TOOL_NAMES = [`mcp__${MCP_SERVER_KEY}__get_card_context`];
 
 function buildPrompt(card: Card, kind: TaskKind, projectId: string, allowedPaths?: string[]): string {
   const criteria = card.completionCriteria.length
@@ -38,7 +38,7 @@ ${criteria}
 Todo:
 ${todos}
 
-ThinkFlow MCP 도구(get_card_context, update_card_status)를 사용할 때는 projectId="${projectId}", cardId="${card.id}"를 인자로 전달하세요.`;
+ThinkFlow MCP 도구(get_card_context)를 사용할 때는 projectId="${projectId}", cardId="${card.id}"를 인자로 전달하세요. 카드 상태는 이 도구로 바꿀 수 없습니다 — 테스트 결과가 확인된 뒤 사용자가 직접 반영합니다.`;
 
   if (kind === "plan") {
     return `${header}

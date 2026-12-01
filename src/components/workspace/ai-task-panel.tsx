@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { GitStatusResult } from "@/lib/local-store/git-status";
-import type { ProjectMeta, TestCommand } from "@/types/project";
+import { CARD_STATUSES, CARD_STATUS_LABEL } from "@/constants/card";
+import type { CardStatus, ProjectMeta, TestCommand } from "@/types/project";
 import type { Task } from "@/types/task";
 
 async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
@@ -37,7 +38,16 @@ function TaskResult({ task, runningLabel }: { task: Task; runningLabel: string }
 }
 
 /** 카드 상세 패널의 "AI 작업" 영역. plan/execute를 호출하고 Task 상태를 폴링한다. */
-export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: string }) {
+export function AiTaskPanel({
+  projectId,
+  cardId,
+  onUpdateCard,
+}: {
+  projectId: string;
+  cardId: string;
+  /** Gate 3 반영 — 기존 카드 상태 수정 경로(card-detail-panel의 상태 선택)를 그대로 재사용한다. */
+  onUpdateCard: (patch: { status: CardStatus }) => void;
+}) {
   const [planTask, setPlanTask] = useState<Task | null>(null);
   const [executeTask, setExecuteTask] = useState<Task | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -53,6 +63,8 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
     null,
   );
   const [selectedCommandId, setSelectedCommandId] = useState<string | null>(null);
+  // Gate 3(카드 반영) 선택값. null이면 테스트 결과 기준 기본 제안값을 보여준다.
+  const [cardStatusChoice, setCardStatusChoice] = useState<CardStatus | null>(null);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(
@@ -123,6 +135,10 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
   const blockedByOverlap = overlapFiles.length > 0;
   const currentTestCommands =
     executeTask && testCommands?.taskId === executeTask.id ? testCommands.commands : [];
+  // 테스트가 성공했으면 "완료"를, 실패했으면 "보류"를 기본값으로 제안한다 — 사용자가 바꿀 수 있다.
+  const suggestedStatus: CardStatus =
+    executeTask?.testResult?.exitCode === 0 ? "done" : "blocked";
+  const cardStatusValue = cardStatusChoice ?? suggestedStatus;
 
   const pollTask = useCallback(
     (taskId: string, onUpdate: (task: Task) => void) => {
@@ -228,6 +244,7 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
     setError(null);
     setTestCommands(null);
     setSelectedCommandId(null);
+    setCardStatusChoice(null);
     try {
       const { task } = await requestJson<{ task: Task }>(
         `/api/bridge/projects/${projectId}/cards/${cardId}/execute`,
@@ -252,6 +269,23 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
       pollTask(task.id, setExecuteTask);
     } catch (err) {
       setError(err instanceof Error ? err.message : "테스트 실행에 실패했습니다.");
+    }
+  }
+
+  async function handleFinalize(applyStatus: boolean) {
+    if (!executeTask) return;
+    setError(null);
+    try {
+      if (applyStatus) {
+        onUpdateCard({ status: cardStatusValue });
+      }
+      const { task } = await requestJson<{ task: Task }>(
+        `/api/bridge/projects/${projectId}/tasks/${executeTask.id}/finalize`,
+        { method: "POST" },
+      );
+      setExecuteTask(task);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "반영에 실패했습니다.");
     }
   }
 
@@ -369,10 +403,16 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
 
       {executeTask && <TaskResult task={executeTask} runningLabel="실행" />}
 
+      {executeTask?.diffSummary != null && (
+        <div className="tf-cdAiGate">
+          <p className="tf-cdAiNote">변경 내용(diff)입니다.</p>
+          <pre className="tf-cdAiDiff">{executeTask.diffSummary || "(변경 없음)"}</pre>
+        </div>
+      )}
+
       {executeTask?.phase === "awaiting_test_approval" && (
         <div className="tf-cdAiGate">
-          <p className="tf-cdAiNote">변경 내용(diff)입니다. 확인하고 실행할 테스트를 고르세요.</p>
-          <pre className="tf-cdAiDiff">{executeTask.diffSummary || "(변경 없음)"}</pre>
+          <p className="tf-cdAiNote">확인했으면 실행할 테스트를 고르세요.</p>
 
           {currentTestCommands.length === 0 ? (
             <p className="tf-cdAiNote">
@@ -430,7 +470,35 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
           {executeTask.testResult.stderr && (
             <pre className="tf-cdAiDiff tf-cdAiDiffError">{executeTask.testResult.stderr}</pre>
           )}
+
+          <p className="tf-cdAiNote">
+            테스트 결과가 확인됐습니다. 카드 상태를 바꿔서 반영하거나, 건너뛰고 나중에 직접
+            바꿀 수 있습니다.
+          </p>
+          <select
+            className="tf-cdSelect"
+            value={cardStatusValue}
+            onChange={(e) => setCardStatusChoice(e.target.value as CardStatus)}
+          >
+            {CARD_STATUSES.map((status) => (
+              <option key={status} value={status}>
+                {CARD_STATUS_LABEL[status]}
+              </option>
+            ))}
+          </select>
+          <div className="tf-cdAiGateActions">
+            <button type="button" className="tf-btn tf-btnDark" onClick={() => handleFinalize(true)}>
+              카드에 반영
+            </button>
+            <button type="button" className="tf-btn" onClick={() => handleFinalize(false)}>
+              건너뛰기
+            </button>
+          </div>
         </div>
+      )}
+
+      {executeTask?.phase === "done" && (
+        <p className="tf-cdAiNote">이 작업이 마무리되었습니다.</p>
       )}
 
       {error && <p className="tf-cdAiError">{error}</p>}

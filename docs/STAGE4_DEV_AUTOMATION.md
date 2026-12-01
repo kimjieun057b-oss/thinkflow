@@ -85,12 +85,16 @@ export interface Task {
 
 **파일 목록 추출 방법**: plan 프롬프트 끝에 "수정할 파일 경로를 ` ```files ` 코드블록에 한 줄씩 나열하라"는 지시를 추가해 정규식으로 안전하게 추출한다(자유 텍스트 NLP 파싱 대신). 추출된 각 경로는 `resolveProjectFile`과 동일한 방식으로 프로젝트 루트 하위인지 검증하고, 벗어나면 제거하고 사용자에게 알린다.
 
-**Gate 2 구현 완료 (2026-12-01).** execute(`applying`)가 성공하면 `git diff`(추적 파일) + 새로 생긴 파일 목록(`git-status.ts`의 `buildDiffSummary`)을 계산해 `phase: "awaiting_test_approval"`로 올린다. 화면에 diff를 보여주고, 프로젝트의 테스트 명령 허용 목록(9절)에서 하나를 고르게 한다. "테스트 실행"을 누르면 서버가 `commandId`로 allowlist를 다시 조회해(클라이언트가 보낸 명령 문자열을 신뢰하지 않음) 실제 명령을 찾고, `phase: "testing"`으로 전환 후 백그라운드에서 실행한다(`run-tests.ts`). 끝나면 종료 코드·stdout·stderr를 `testResult`에 기록하고 `phase: "awaiting_result_approval"`로 올린다 — 그 결과를 화면에 보여주는 데서 지금은 멈춘다(Gate 3와 테스트 실패 3분기는 아직 없음, 6·7절 참고).
+**Gate 2 구현 완료 (2026-12-01).** execute(`applying`)가 성공하면 `git diff`(추적 파일) + 새로 생긴 파일 목록(`git-status.ts`의 `buildDiffSummary`)을 계산해 `phase: "awaiting_test_approval"`로 올린다. 화면에 diff를 보여주고, 프로젝트의 테스트 명령 허용 목록(9절)에서 하나를 고르게 한다. "테스트 실행"을 누르면 서버가 `commandId`로 allowlist를 다시 조회해(클라이언트가 보낸 명령 문자열을 신뢰하지 않음) 실제 명령을 찾고, `phase: "testing"`으로 전환 후 백그라운드에서 실행한다(`run-tests.ts`). 끝나면 종료 코드·stdout·stderr를 `testResult`에 기록하고 `phase: "awaiting_result_approval"`로 올린다.
+
+**Gate 3 구현 완료 (2026-12-01).** 테스트 결과(성공/실패, stdout/stderr)와 diff를 같이 보여주고, 카드 상태 선택(기본값: 종료 코드 0이면 "완료" 제안, 아니면 "보류" 제안 — 사용자가 바꿀 수 있음)을 보여준다. "카드에 반영"을 누르면 **MCP 도구가 아니라, card-detail-panel이 이미 쓰고 있는 기존 카드 수정 경로(`onUpdateCard`)를 그대로 재사용**해서 카드 상태를 바꾸고, Task의 `phase`를 `"done"`으로 마감한다. "건너뛰기"는 카드는 그대로 두고 Task만 마감한다(나중에 사용자가 카드 패널에서 직접 상태를 바꿀 수 있음). 테스트 실패 시 재시도/중단/수동반영 3분기(10절)는 아직 없다 — 지금은 결과를 보여주고 사용자가 직접 판단해서 반영하거나 건너뛰는 것까지만 구현했다.
 
 ## 6. MCP 도구 역할 변경
 
+> **상태: 구현 완료 (2026-12-01).**
+
 - `get_card_context`: 변경 없음(읽기, 모든 phase에서 허용).
-- `update_card_status`: **`applying` 세션의 `allowedTools`에서 제외**한다. CLI가 작업 중간에 임의로 카드 상태를 바꾸지 못하게 막고, 카드 상태/진행도 반영은 Gate 3 승인 후 ThinkFlow 오케스트레이터가 직접 쓴다. (수동 대화형으로 카드 상태만 바꾸고 싶은 경우를 위해 도구 자체는 유지하되, 파이프라인 중에는 비활성화.)
+- `update_card_status`: **plan/execute 두 호출의 `allowedTools`에서 모두 제외**했다(`task-runner.ts`의 `MCP_TOOL_NAMES`). CLI가 작업 중간에 임의로 카드 상태를 바꾸지 못하게 막고, 카드 상태 반영은 Gate 3에서 **ThinkFlow 자체 오케스트레이터가 아니라, card-detail-panel이 이미 쓰는 기존 카드 수정 경로(`onUpdateCard`)를 그대로 호출**해서 처리한다 — 새 쓰기 경로를 만들지 않고 기존에 검증된 경로를 재사용했다. (`mcp/server.ts`의 `update_card_status` 도구 자체는 그대로 남겨뒀다 — 수동 대화형으로 카드 상태만 바꾸고 싶은 경우를 위한 것이고, 지금 파이프라인은 그냥 이 도구를 호출 허용 목록에 넣지 않는다.)
 
 ## 7. allowedPaths 강제 — 검증 완료, 구현됨
 
@@ -194,7 +198,7 @@ function buildPlanPrompt(context: PlanContext): string { /* ... */ }
 3. ~~allowedPaths 강제 PoC(7절) → 되면 `applying`에 적용, 안 되면 사후검증 폴백 구현.~~ (완료 — `dontAsk`+`permissions.allow`로 구현)
 4. ~~Git 상태 확인(8절) 붙이기.~~ (완료 — Gate 1 화면에 경고 + `git init` 버튼)
 5. ~~테스트 allowlist(9절) + Gate 2 UI(diff + 명령 선택) + `testing` 실행.~~ (완료)
-6. Gate 3 + 카드 반영 + `update_card_status` 파이프라인 제외(6절).
+6. ~~Gate 3 + 카드 반영 + `update_card_status` 파이프라인 제외(6절).~~ (완료)
 7. 테스트 실패 3분기(10절) 구현.
 8. 로그/멱등성(12절) 전체 phase에 소급 적용, 재시작 복구 테스트.
 9. (3단계 RAG 완성 후) `ragResults` 채워서 A/B 비교.

@@ -255,6 +255,26 @@ export async function completeTesting(
   return updated;
 }
 
+/**
+ * Gate 3 종료: 사용자가 결과를 확인하고(카드에 반영했든 건너뛰었든) 파이프라인을 끝낸다.
+ * 카드 상태 반영 자체는 여기서 하지 않는다 — 클라이언트가 기존 카드 수정 경로(onUpdateCard)로
+ * 직접 처리하고, 이 함수는 그 뒤 Task의 진행 상태만 "done"으로 마감한다.
+ */
+export async function finalizeTask(projectId: string, taskId: string): Promise<Task | null> {
+  const entry = await getRegistryEntry(projectId);
+  if (!entry) return null;
+
+  const tasks = await readTasks(entry.rootPath);
+  const idx = tasks.findIndex((t) => t.id === taskId);
+  if (idx === -1) return null;
+  if (tasks[idx].phase !== "awaiting_result_approval") return tasks[idx];
+
+  const updated: Task = { ...tasks[idx], phase: "done", updatedAt: now() };
+  tasks[idx] = updated;
+  await writeTasks(entry.rootPath, tasks);
+  return updated;
+}
+
 /** 실행 중인 작업을 사용자가 취소했다고 기록한다. 실제 프로세스 종료는 별도(abortTask)로 처리한다. */
 export async function cancelTask(projectId: string, taskId: string): Promise<Task | null> {
   const entry = await getRegistryEntry(projectId);
