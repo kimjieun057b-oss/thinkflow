@@ -2,78 +2,73 @@ import type { Card, CardConnection } from "@/types/project";
 
 const COLUMN_WIDTH = 230;
 const ROW_HEIGHT = 170;
+const MAX_CLUSTERS_PER_ROW = 8;
+const BAND_GAP = 120;
 
-/**
- * 연결(의존 관계) 방향을 기준으로 카드를 레벨별 행에 배치한다 — 레벨 0(출발점)부터
- * 아래로 내려갈수록 연결을 따라간 거리가 멀어진다. 각 행은 가로 중앙에 맞춰 배치하므로,
- * 레벨마다 카드 수가 다르면 자연스럽게 피라미드/트리 모양이 된다.
- *
- * 흩어져 있던 기존 position은 참고하지 않는다 — 사용자가 "줄 정리가 안 보인다"고 한
- * 상황 자체가 기존 좌표를 신뢰할 수 없다는 뜻이라, 연결 구조만으로 다시 계산한다.
- */
 export function computeHierarchicalLayout(
   cards: Card[],
   connections: CardConnection[],
 ): Record<string, { x: number; y: number }> {
   const cardIds = new Set(cards.map((c) => c.id));
-  const outgoing = new Map<string, string[]>();
-  const incomingCount = new Map<string, number>();
-  for (const card of cards) {
-    outgoing.set(card.id, []);
-    incomingCount.set(card.id, 0);
-  }
+  const relatedTo = new Map<string, string[]>();
+  for (const card of cards) relatedTo.set(card.id, []);
   for (const conn of connections) {
     if (conn.sourceCardId === conn.targetCardId) continue;
     if (!cardIds.has(conn.sourceCardId) || !cardIds.has(conn.targetCardId)) continue;
-    outgoing.get(conn.sourceCardId)?.push(conn.targetCardId);
-    incomingCount.set(conn.targetCardId, (incomingCount.get(conn.targetCardId) ?? 0) + 1);
+    relatedTo.get(conn.sourceCardId)?.push(conn.targetCardId);
+    relatedTo.get(conn.targetCardId)?.push(conn.sourceCardId);
   }
 
-  // Kahn's algorithm으로 위상 정렬하면서, level(카드) = level(parent) + 1의 최댓값으로
-  // "가장 늦게 도달하는 경로" 기준 레벨을 매긴다 (여러 선행 카드가 있으면 그중 가장 긴
-  // 경로를 따른다 — 그래야 모든 선행 관계가 화면에서 위→아래로 어긋나지 않는다).
-  const level = new Map<string, number>();
-  const remainingIncoming = new Map(incomingCount);
-  const queue: string[] = [];
-  for (const card of cards) {
-    if ((remainingIncoming.get(card.id) ?? 0) === 0) {
-      level.set(card.id, 0);
-      queue.push(card.id);
-    }
+  const ordered = [...cards].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+  // 1단계: 서로 연결된 카드는 같은 클러스터(열)에 쌓는다 — 연결된 카드가 하나라도 이미
+  // 배치돼 있으면 그 클러스터에 합류하고, 없으면 새 클러스터를 연다.
+  const clusterOf = new Map<string, number>();
+  const rowInCluster = new Map<string, number>();
+  const nextRowInCluster = new Map<number, number>();
+  const placed = new Set<string>();
+  let clusterCount = 0;
+
+  for (const card of ordered) {
+    if (placed.has(card.id)) continue;
+
+    const anchorId = relatedTo.get(card.id)?.find((id) => placed.has(id));
+    const cluster = anchorId !== undefined ? clusterOf.get(anchorId)! : clusterCount++;
+    const row = nextRowInCluster.get(cluster) ?? 0;
+
+    clusterOf.set(card.id, cluster);
+    rowInCluster.set(card.id, row);
+    nextRowInCluster.set(cluster, row + 1);
+    placed.add(card.id);
   }
 
-  while (queue.length > 0) {
-    const current = queue.shift();
-    if (!current) continue;
-    const currentLevel = level.get(current) ?? 0;
-    for (const next of outgoing.get(current) ?? []) {
-      level.set(next, Math.max(level.get(next) ?? 0, currentLevel + 1));
-      const remaining = (remainingIncoming.get(next) ?? 1) - 1;
-      remainingIncoming.set(next, remaining);
-      if (remaining <= 0) queue.push(next);
-    }
+  // 2단계: 클러스터를 MAX_CLUSTERS_PER_ROW개마다 줄바꿈해 그리드로 배치한다. 카드 수가
+  // 늘어나도 한 줄로 끝없이 이어지지 않도록, 각 band(그리드의 한 줄)의 높이는 그 band에
+  // 속한 클러스터 중 가장 높이 쌓인 것을 기준으로 잡아 band끼리 겹치지 않게 한다.
+  const bandOf = (cluster: number) => Math.floor(cluster / MAX_CLUSTERS_PER_ROW);
+  const columnInBand = (cluster: number) => cluster % MAX_CLUSTERS_PER_ROW;
+
+  const bandCount = clusterCount === 0 ? 0 : bandOf(clusterCount - 1) + 1;
+  const maxRowsInBand = new Array<number>(bandCount).fill(0);
+  for (let cluster = 0; cluster < clusterCount; cluster++) {
+    const rows = nextRowInCluster.get(cluster) ?? 1;
+    const band = bandOf(cluster);
+    maxRowsInBand[band] = Math.max(maxRowsInBand[band], rows);
   }
 
-  // 순환 참조 등으로 레벨이 매겨지지 못한 카드는 0으로 둔다 — 배치가 어색해질 뿐,
-  // 계산이 멈추거나 깨지지 않게 하는 안전망.
-  for (const card of cards) {
-    if (!level.has(card.id)) level.set(card.id, 0);
-  }
-
-  const byLevel = new Map<number, string[]>();
-  for (const card of cards) {
-    const lv = level.get(card.id) ?? 0;
-    const bucket = byLevel.get(lv) ?? [];
-    bucket.push(card.id);
-    byLevel.set(lv, bucket);
+  const bandYOffset = new Array<number>(bandCount).fill(0);
+  for (let band = 1; band < bandCount; band++) {
+    bandYOffset[band] = bandYOffset[band - 1] + maxRowsInBand[band - 1] * ROW_HEIGHT + BAND_GAP;
   }
 
   const positions: Record<string, { x: number; y: number }> = {};
-  for (const [lv, ids] of byLevel) {
-    const rowWidth = (ids.length - 1) * COLUMN_WIDTH;
-    ids.forEach((id, i) => {
-      positions[id] = { x: i * COLUMN_WIDTH - rowWidth / 2, y: lv * ROW_HEIGHT };
-    });
+  for (const card of ordered) {
+    const cluster = clusterOf.get(card.id)!;
+    const row = rowInCluster.get(card.id)!;
+    positions[card.id] = {
+      x: columnInBand(cluster) * COLUMN_WIDTH,
+      y: bandYOffset[bandOf(cluster)] + row * ROW_HEIGHT,
+    };
   }
 
   return positions;
