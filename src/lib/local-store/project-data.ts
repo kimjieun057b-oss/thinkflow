@@ -83,6 +83,93 @@ async function moveDirectory(from: string, to: string): Promise<void> {
   }
 }
 
+// ThinkFlow가 프로젝트 루트 아래에 직접 만드는 항목들. 코드 폴더에 ThinkFlow 데이터만
+// 옮겨 붙일 때(moveProjectRoot의 "이미 코드가 있는 폴더" 경우) 이 목록만 건드린다.
+const PROJECT_MANAGED_ENTRIES = [
+  "project.json",
+  "cards.json",
+  "connections.json",
+  "docs",
+  ".thinkflow",
+] as const;
+
+// target이 "실질적인 내용이 없다"고 볼 수 있는지 — 아예 없거나, 빈 폴더인 경우만 그렇다.
+// 파일이 이미 있으면(설령 내용이 비슷해 보여도) 절대 무시하지 않는다.
+async function isNegligiblePath(target: string): Promise<boolean> {
+  let stat;
+  try {
+    stat = await fs.stat(target);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
+    throw error;
+  }
+  if (!stat.isDirectory()) return false;
+  const entries = await fs.readdir(target);
+  return entries.length === 0;
+}
+
+// 관리 항목별로 "옮길지/충돌인지"를 미리 판단한다. 옮길 내용이 없는 항목(원본이 없거나
+// 빈 폴더, 예: 한 번도 안 쓴 docs/)은 대상에 실제 코드(예: 이미 있는 docs/API.md)가 있어도
+// 충돌로 보지 않는다 — 어차피 옮길 게 없으니 그 폴더를 그냥 그대로 둔다.
+async function planManagedEntryMoves(
+  from: string,
+  to: string,
+): Promise<{ toMove: string[]; conflicts: string[] }> {
+  const toMove: string[] = [];
+  const conflicts: string[] = [];
+  for (const name of PROJECT_MANAGED_ENTRIES) {
+    const srcNegligible = await isNegligiblePath(path.join(from, name));
+    if (srcNegligible) continue;
+    const destNegligible = await isNegligiblePath(path.join(to, name));
+    if (destNegligible) {
+      toMove.push(name);
+    } else {
+      conflicts.push(name);
+    }
+  }
+  return { toMove, conflicts };
+}
+
+// 코드는 이미 있는 폴더에 ThinkFlow가 관리하는 파일(project.json 등)만 옮겨 붙인다.
+// 실제 코드(src/, package.json 등)는 전혀 건드리지 않는다. names는 planManagedEntryMoves가
+// 충돌 없다고 판단한 것만 들어온다.
+async function moveManagedEntries(from: string, to: string, names: readonly string[]): Promise<void> {
+  await fs.mkdir(to, { recursive: true });
+  for (const name of names) {
+    const src = path.join(from, name);
+    const dest = path.join(to, name);
+    // 대상에 같은 이름의 빈 폴더가 있으면 rename 전에 비워야 OS별 동작 차이를 피할 수 있다
+    // — moveDirectory와 같은 이유.
+    try {
+      await fs.rmdir(dest);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    try {
+      await fs.rename(src, dest);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
+      await fs.cp(src, dest, { recursive: true });
+      await fs.rm(src, { recursive: true, force: true });
+    }
+  }
+  // 옮기지 않고 건너뛴 항목(예: 대상 docs/에 이미 실제 문서가 있어 그냥 둔 빈 docs/)은
+  // 원본 쪽에 비어있는 채로 남는다 — 비어있는 것만 정리하고, 실제 내용이 있는 건 절대
+  // 건드리지 않는다.
+  for (const name of PROJECT_MANAGED_ENTRIES) {
+    const leftover = path.join(from, name);
+    if (await isNegligiblePath(leftover)) {
+      await fs.rm(leftover, { recursive: true, force: true });
+    }
+  }
+  try {
+    const remaining = await fs.readdir(from);
+    if (remaining.length === 0) await fs.rmdir(from);
+  } catch {
+    // 이미 없어졌거나 접근할 수 없으면 무시한다 — 치명적이지 않다.
+  }
+}
+
 function slugify(name: string): string {
   const slug = name
     .trim()
@@ -291,12 +378,15 @@ export async function updateProject(
 }
 
 /**
- * 프로젝트의 로컬 경로를 바꾼다. 두 가지 경우를 구분한다:
- * - 새 경로에 이미 이 프로젝트의 project.json(같은 id)이 있으면: 사용자가 폴더를 직접
- *   옮겼거나(다른 컴퓨터 등) 이미 그 자리에 있다는 뜻이므로, 포인터만 그 경로로 맞춘다.
- * - 새 경로가 비어 있으면(또는 아직 없으면): 기존 루트 폴더 전체(코드 + .thinkflow)를
- *   실제로 옮긴다.
- * 그 외(이미 다른 내용이 있는 경로)는 거부한다 — 되돌리기 어려운 덮어쓰기를 막는다.
+ * 프로젝트의 로컬 경로를 바꾼다. 세 가지 경우를 구분한다:
+ * 1. 새 경로에 이미 이 프로젝트의 project.json(같은 id)이 있으면: 사용자가 폴더를 직접
+ *    옮겼거나(다른 컴퓨터 등) 이미 그 자리에 있다는 뜻이므로, 포인터만 그 경로로 맞춘다.
+ * 2. 새 경로가 비어 있으면(또는 아직 없으면): 기존 루트 폴더 전체(코드 + .thinkflow)를
+ *    통째로 옮긴다.
+ * 3. 새 경로에 이미 다른(ThinkFlow와 무관한) 코드가 있으면: 이미 만들어 둔 코드 폴더에
+ *    ThinkFlow를 나중에 연결하는 경우다. project.json/cards.json/connections.json/docs/
+ *    .thinkflow만 옮겨 붙이고, 그 폴더의 코드(src/, package.json 등)는 손대지 않는다.
+ *    단, 옮길 대상 이름이 그 폴더에 이미 있으면(다른 프로젝트와 겹칠 수 있어) 거부한다.
  */
 export async function moveProjectRoot(
   projectId: string,
@@ -326,16 +416,22 @@ export async function moveProjectRoot(
     return synced;
   }
 
-  if (!(await isEmptyDirectory(newRoot))) {
-    throw new ProjectPathConflictError(
-      "대상 폴더가 비어 있지 않습니다. 빈 폴더나 이 프로젝트가 이미 있는 경로를 지정해 주세요.",
-    );
-  }
-
   const currentMeta = await readProjectMeta(oldRoot);
   if (!currentMeta) throw new Error("프로젝트를 찾을 수 없습니다.");
 
-  await moveDirectory(oldRoot, newRoot);
+  if (await isEmptyDirectory(newRoot)) {
+    // 경우 2: 비어 있음(또는 아직 없음) — 폴더 전체를 그대로 옮긴다.
+    await moveDirectory(oldRoot, newRoot);
+  } else {
+    // 경우 3: 코드는 이미 있지만 ThinkFlow 데이터는 없음 — 관리 파일만 옮겨 붙인다.
+    const { toMove, conflicts } = await planManagedEntryMoves(oldRoot, newRoot);
+    if (conflicts.length > 0) {
+      throw new ProjectPathConflictError(
+        `대상 폴더에 이미 ${conflicts.join(", ")}이(가) 있어서 옮길 수 없습니다. 실제 내용이 있는 같은 이름이 있으면 겹칠 위험이 있어 진행하지 않습니다.`,
+      );
+    }
+    await moveManagedEntries(oldRoot, newRoot, toMove);
+  }
 
   const updated: ProjectMeta = { ...currentMeta, rootPath: newRoot, updatedAt: now() };
   await writeProjectMeta(newRoot, updated);

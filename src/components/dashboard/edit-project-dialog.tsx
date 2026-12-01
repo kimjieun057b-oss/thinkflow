@@ -176,9 +176,11 @@ export function EditProjectDialog({
                     onChange={(e) => setRootPathChangeAck(e.target.checked)}
                   />
                   <span>
-                    경로를 바꾸면 기존 폴더({project.rootPath})가 새 경로로 옮겨집니다(대상
-                    폴더가 비어있지 않고 같은 프로젝트도 아니면 거부됩니다). 이미 그 자리로
-                    직접 옮겨둔 경우에는 등록 정보만 맞춰집니다. 확인했습니다.
+                    경로를 바꾸면 기존 폴더({project.rootPath})가 새 경로로 옮겨집니다. 대상
+                    폴더가 비어 있으면 통째로 옮기고, 이미 다른 코드가 있으면 카드 데이터
+                    (project.json 등)만 그 코드 폴더 안으로 옮겨 붙입니다(코드는 건드리지
+                    않습니다). 이미 같은 프로젝트가 그 자리에 있으면 등록 정보만 맞춥니다.
+                    확인했습니다.
                   </span>
                 </label>
               )}
