@@ -33,3 +33,13 @@ export async function checkGitStatus(rootPath: string): Promise<GitStatusResult>
 export async function initGitRepo(rootPath: string): Promise<void> {
   await execFileAsync("git", ["init"], { cwd: rootPath });
 }
+
+/**
+ * 지정한 파일만 커밋한다 — Gate 1에서 승인하려는 파일과 겹치는 커밋 안 된 변경을
+ * 사용자가 "지금 커밋하기"를 눌렀을 때 떼어내기 위한 것이다. 사용자 요청 없이 호출하지 않는다.
+ */
+export async function commitFiles(rootPath: string, files: string[]): Promise<void> {
+  if (files.length === 0) return;
+  await execFileAsync("git", ["add", "--", ...files], { cwd: rootPath });
+  await execFileAsync("git", ["commit", "-m", "WIP: AI 작업 전 커밋"], { cwd: rootPath });
+}

@@ -90,7 +90,10 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
   const overlapFiles = currentGitStatus
     ? currentGitStatus.changedFiles.filter((f) => draftPaths.includes(f))
     : [];
-  const gitNeedsAck = !!currentGitStatus && (!currentGitStatus.isRepo || overlapFiles.length > 0);
+  // git 저장소가 아닌 경우는 "겹침" 자체를 판단할 수 없어 체크박스로 계속 진행을 허용한다.
+  const needsRepoAck = !!currentGitStatus && !currentGitStatus.isRepo;
+  // 겹치는 파일이 있으면 체크박스로 넘어가지 못하게 하고, 먼저 커밋해야만 승인할 수 있다.
+  const blockedByOverlap = overlapFiles.length > 0;
 
   const pollTask = useCallback(
     (taskId: string, onUpdate: (task: Task) => void) => {
@@ -178,6 +181,20 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
     }
   }
 
+  async function handleCommitOverlap() {
+    if (!planTask) return;
+    setError(null);
+    try {
+      const { status } = await requestJson<{ status: GitStatusResult }>(
+        `/api/bridge/projects/${projectId}/git-commit`,
+        { method: "POST", body: JSON.stringify({ files: overlapFiles }) },
+      );
+      setGitStatus({ taskId: planTask.id, status });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "커밋에 실패했습니다.");
+    }
+  }
+
   async function handleExecute() {
     setError(null);
     try {
@@ -235,21 +252,24 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
               </button>
             </div>
           )}
-          {currentGitStatus && currentGitStatus.isRepo && overlapFiles.length > 0 && (
+          {currentGitStatus && currentGitStatus.isRepo && blockedByOverlap && (
             <div className="tf-cdAiGitWarn">
               <p className="tf-cdAiNote">
                 지금 승인하려는 파일 중 {overlapFiles.length}개가 이미 커밋되지 않은 상태입니다:{" "}
                 {overlapFiles.slice(0, 5).join(", ")}
                 {overlapFiles.length > 5 ? " ..." : ""}. AI가 이 파일을 고치면 직접 고친 내용과
-                섞여서, 나중에 AI가 바꾼 부분만 따로 되돌리기 어려워집니다. 먼저 커밋하거나
-                `git stash`로 치워두는 걸 권장합니다.
+                섞여서, 나중에 AI가 바꾼 부분만 따로 되돌리기 어려워집니다 — 먼저 커밋해야
+                승인할 수 있습니다.
               </p>
+              <button type="button" className="tf-btn" onClick={handleCommitOverlap}>
+                지금 커밋하기
+              </button>
             </div>
           )}
           {currentGitStatus &&
             currentGitStatus.isRepo &&
             !currentGitStatus.isClean &&
-            overlapFiles.length === 0 && (
+            !blockedByOverlap && (
               <p className="tf-cdAiNote">
                 커밋되지 않은 변경사항이 {currentGitStatus.changedFiles.length}개 있지만, 지금
                 승인하려는 파일과는 겹치지 않습니다. (
@@ -257,16 +277,14 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
                 {currentGitStatus.changedFiles.length > 5 ? " ..." : ""})
               </p>
             )}
-          {gitNeedsAck && (
+          {needsRepoAck && (
             <label className="tf-cdAiGitAck">
               <input
                 type="checkbox"
                 checked={gitWarningAck}
                 onChange={(e) => setGitWarningAck(e.target.checked)}
               />
-              {currentGitStatus?.isRepo
-                ? "겹치는 파일에 커밋되지 않은 변경이 있어도 계속 진행합니다"
-                : "git 없이(복구 지점 없이) 계속 진행합니다"}
+              git 없이(복구 지점 없이) 계속 진행합니다
             </label>
           )}
 
@@ -275,7 +293,7 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
               type="button"
               className="tf-btn tf-btnDark"
               onClick={handleApprovePlan}
-              disabled={gitNeedsAck && !gitWarningAck}
+              disabled={blockedByOverlap || (needsRepoAck && !gitWarningAck)}
             >
               계획 승인
             </button>
