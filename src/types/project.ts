@@ -31,11 +31,20 @@ export interface CardConnection {
   edgeType: ConnectionEdgeType;
 }
 
+/** Gate 2에서 선택 가능한, 프로젝트별로 사용자가 미리 등록한 허용 테스트 명령 (임의 셸 명령 불가). */
+export interface TestCommand {
+  id: string;
+  label: string;
+  command: string;
+  timeoutMs: number;
+}
+
 export interface ProjectMeta {
   id: string;
   name: string;
   goal: string;
   rootPath: string;
+  testCommands: TestCommand[];
   createdAt: string;
   updatedAt: string;
 }

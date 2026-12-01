@@ -19,9 +19,19 @@ export const scanProjectsSchema = z.object({
   baseDir: z.string().trim().max(1000).optional(),
 });
 
+// Gate 2 테스트 allowlist 항목. command는 그대로 실행될 수 있는 셸 명령이므로, 프로젝트
+// 소유자 본인만 등록/수정할 수 있고(쓰기 승인), 실행 시점에는 이 목록에 있는 것만 고를 수 있다.
+export const testCommandSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().trim().min(1, "이름을 입력해 주세요.").max(50),
+  command: z.string().trim().min(1, "명령을 입력해 주세요.").max(300),
+  timeoutMs: z.number().int().min(1000).max(10 * 60_000),
+});
+
 export const updateProjectSchema = z.object({
   name: z.string().trim().min(1).max(200).optional(),
   goal: z.string().trim().max(2000).optional(),
+  testCommands: z.array(testCommandSchema).max(10).optional(),
 });
 
 // 프로젝트를 파일로 내보내고(export) 다시 불러올(import) 때 쓰는 스키마.

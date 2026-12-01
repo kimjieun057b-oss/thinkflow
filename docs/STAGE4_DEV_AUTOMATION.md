@@ -116,18 +116,24 @@ export interface Task {
 
 ## 9. 테스트 allowlist
 
-`project.json`에 필드를 추가한다.
+> **상태: 데이터 모델·관리 UI 구현 완료 (2026-12-01). Gate 2 연동(실제 실행)은 아직.**
+
+`project.json`에 필드를 추가했다(`types/project.ts`의 `TestCommand`).
 
 ```json
 {
   "testCommands": [
-    { "label": "단위 테스트", "command": "npm test", "timeoutMs": 120000 },
-    { "label": "린트", "command": "npm run lint", "timeoutMs": 60000 }
+    { "id": "...", "label": "단위 테스트", "command": "npm test", "timeoutMs": 120000 },
+    { "id": "...", "label": "린트", "command": "npm run lint", "timeoutMs": 60000 }
   ]
 }
 ```
 
-Gate 2에서는 이 목록 중에서만 고를 수 있다. 임의 셸 명령 입력은 받지 않는다(규칙 5).
+프로젝트 수정 다이얼로그(대시보드의 연필 아이콘 → `edit-project-dialog.tsx`)에 "테스트 명령 (허용 목록)" 섹션을 추가해, 사용자가 이름+명령+타임아웃을 직접 추가/수정/삭제할 수 있다. 저장은 기존 `PATCH /api/bridge/projects/[id]`가 `testCommands`도 함께 받도록 Zod 스키마(`validations/project.ts`)를 확장해서 처리한다. 이름이나 명령이 비어 있는 중간 입력 행은 저장 시 조용히 걸러낸다.
+
+Gate 2가 아직 없어서 **지금은 이 목록을 실제로 실행하는 곳이 없다** — "임의 셸 명령 입력은 받지 않는다"는 원칙대로 사용자가 미리 등록한 명령만 나중에 Gate 2에서 선택할 수 있게 만드는 저장소 역할만 한다. 실제 실행(`run_project_tests`)은 다음 단계에서 이 목록을 읽어 쓰는 쪽으로 연결한다.
+
+기존 프로젝트(이 필드가 없던 `project.json`)를 읽을 때는 `testCommands: []`로 정규화한다(`project-data.ts`의 `readProjectMeta`) — `Task`에 새 필드를 추가했을 때와 같은 패턴이다.
 
 ## 10. 테스트 실패 처리
 
@@ -185,7 +191,7 @@ function buildPlanPrompt(context: PlanContext): string { /* ... */ }
 2. ~~Gate 1(계획 승인 + 파일 목록 추출)까지만 먼저 구현하고 화면에서 확인.~~ (완료)
 3. ~~allowedPaths 강제 PoC(7절) → 되면 `applying`에 적용, 안 되면 사후검증 폴백 구현.~~ (완료 — `dontAsk`+`permissions.allow`로 구현)
 4. ~~Git 상태 확인(8절) 붙이기.~~ (완료 — Gate 1 화면에 경고 + `git init` 버튼)
-5. 테스트 allowlist(9절) + Gate 2 + `testing` 구현.
+5. ~~테스트 allowlist(9절) 데이터 모델·관리 UI.~~ (완료) → Gate 2 UI + `testing` 실행 연동은 아직.
 6. Gate 3 + 카드 반영 + `update_card_status` 파이프라인 제외(6절).
 7. 테스트 실패 3분기(10절) 구현.
 8. 로그/멱등성(12절) 전체 phase에 소급 적용, 재시작 복구 테스트.

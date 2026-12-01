@@ -63,7 +63,13 @@ function computeProgress(card: Pick<Card, "todos" | "status">): number {
 // ---- project.json ----------------------------------------------------
 
 async function readProjectMeta(rootPath: string): Promise<ProjectMeta | null> {
-  return readJsonFile<ProjectMeta | null>(resolveProjectFile(rootPath, "project.json"), null);
+  const meta = await readJsonFile<Partial<ProjectMeta> | null>(
+    resolveProjectFile(rootPath, "project.json"),
+    null,
+  );
+  if (!meta) return null;
+  // testCommands 필드 도입 전에 저장된 project.json에는 이 필드가 없을 수 있다.
+  return { ...meta, testCommands: meta.testCommands ?? [] } as ProjectMeta;
 }
 
 async function writeProjectMeta(rootPath: string, meta: ProjectMeta): Promise<void> {
@@ -119,6 +125,7 @@ export async function createProject(input: {
     name: input.name,
     goal: input.goal,
     rootPath: normalizedRoot,
+    testCommands: [],
     createdAt: timestamp,
     updatedAt: timestamp,
   };
@@ -209,7 +216,7 @@ export async function scanForProjects(rawBaseDir?: string): Promise<{
 
 export async function updateProject(
   projectId: string,
-  patch: Partial<Pick<ProjectMeta, "name" | "goal">>,
+  patch: Partial<Pick<ProjectMeta, "name" | "goal" | "testCommands">>,
 ): Promise<ProjectMeta | null> {
   const entry = await getRegistryEntry(projectId);
   if (!entry) return null;
