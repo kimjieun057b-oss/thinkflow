@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import type { GitStatusResult } from "@/lib/local-store/git-status";
 import type { Task } from "@/types/task";
 
 async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
@@ -41,6 +42,11 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
   const [error, setError] = useState<string | null>(null);
   // Gate 1(계획 승인) 편집용 임시 입력값. 승인 대기 상태로 처음 들어올 때 한 번만 채운다.
   const [filesDraft, setFilesDraft] = useState<string | null>(null);
+  // taskId를 같이 들고 있어서, 다른 plan Task로 넘어가면 이전 결과를 쓰지 않게 한다.
+  const [gitStatus, setGitStatus] = useState<{ taskId: string; status: GitStatusResult } | null>(
+    null,
+  );
+  const [gitWarningAck, setGitWarningAck] = useState(false);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(
@@ -50,8 +56,32 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
     [],
   );
 
+  // Gate 1 승인 대기로 들어오면, 승인 전에 보여줄 git 상태(커밋 안 된 변경/저장소 여부)를 조회한다.
+  useEffect(() => {
+    const taskId = planTask?.id;
+    const phase = planTask?.phase;
+    if (!taskId || phase !== "awaiting_plan_approval") return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { status } = await requestJson<{ status: GitStatusResult }>(
+          `/api/bridge/projects/${projectId}/git-status`,
+        );
+        if (!cancelled) setGitStatus({ taskId, status });
+      } catch {
+        // 조회 실패는 조용히 무시한다 — 승인 자체를 막지 않는다.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [planTask?.id, planTask?.phase, projectId]);
+
   // 사용자가 아직 편집하지 않았으면(filesDraft === null) plan이 제안한 후보 목록을 보여준다.
   const filesDraftText = filesDraft ?? (planTask?.allowedPaths ?? []).join("\n");
+  const currentGitStatus =
+    planTask && gitStatus?.taskId === planTask.id ? gitStatus.status : null;
+  const gitNeedsAck = !!currentGitStatus && !(currentGitStatus.isRepo && currentGitStatus.isClean);
 
   const pollTask = useCallback(
     (taskId: string, onUpdate: (task: Task) => void) => {
@@ -76,6 +106,8 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
   async function handlePlan() {
     setError(null);
     setFilesDraft(null);
+    setGitStatus(null);
+    setGitWarningAck(false);
     try {
       const { task } = await requestJson<{ task: Task }>(
         `/api/bridge/projects/${projectId}/cards/${cardId}/plan`,
@@ -117,8 +149,23 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
       );
       setPlanTask(task);
       setFilesDraft(null);
+      setGitStatus(null);
+      setGitWarningAck(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "계획 거부에 실패했습니다.");
+    }
+  }
+
+  async function handleGitInit() {
+    setError(null);
+    try {
+      const { status } = await requestJson<{ status: GitStatusResult }>(
+        `/api/bridge/projects/${projectId}/git-init`,
+        { method: "POST" },
+      );
+      if (planTask) setGitStatus({ taskId: planTask.id, status });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "git 초기화에 실패했습니다.");
     }
   }
 
@@ -164,8 +211,47 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
             onChange={(e) => setFilesDraft(e.target.value)}
             rows={4}
           />
+
+          {currentGitStatus && !currentGitStatus.isRepo && (
+            <div className="tf-cdAiGitWarn">
+              <p className="tf-cdAiNote">
+                이 프로젝트 폴더는 아직 git 저장소가 아닙니다 — 변경 전 상태로 되돌릴 복구
+                지점이 없습니다.
+              </p>
+              <button type="button" className="tf-btn" onClick={handleGitInit}>
+                git init 실행
+              </button>
+            </div>
+          )}
+          {currentGitStatus && currentGitStatus.isRepo && !currentGitStatus.isClean && (
+            <div className="tf-cdAiGitWarn">
+              <p className="tf-cdAiNote">
+                커밋되지 않은 변경사항이 {currentGitStatus.changedFiles.length}개 있습니다:{" "}
+                {currentGitStatus.changedFiles.slice(0, 5).join(", ")}
+                {currentGitStatus.changedFiles.length > 5 ? " ..." : ""}
+              </p>
+            </div>
+          )}
+          {gitNeedsAck && (
+            <label className="tf-cdAiGitAck">
+              <input
+                type="checkbox"
+                checked={gitWarningAck}
+                onChange={(e) => setGitWarningAck(e.target.checked)}
+              />
+              {currentGitStatus?.isRepo
+                ? "커밋되지 않은 변경이 있어도 계속 진행합니다"
+                : "git 없이(복구 지점 없이) 계속 진행합니다"}
+            </label>
+          )}
+
           <div className="tf-cdAiGateActions">
-            <button type="button" className="tf-btn tf-btnDark" onClick={handleApprovePlan}>
+            <button
+              type="button"
+              className="tf-btn tf-btnDark"
+              onClick={handleApprovePlan}
+              disabled={gitNeedsAck && !gitWarningAck}
+            >
               계획 승인
             </button>
             <button type="button" className="tf-btn" onClick={handleRejectPlan}>

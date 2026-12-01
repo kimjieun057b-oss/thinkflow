@@ -265,3 +265,26 @@
   display: flex;
   gap: 8px;
 }
+.tf-cdAiGitWarn {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-radius: 7px;
+  background: rgba(214, 68, 68, 0.08);
+  padding: 8px 9px;
+}
+.tf-cdAiGitWarn .tf-cdAiNote {
+  color: #9a3a44;
+}
+.tf-cdAiGitAck {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--tf-muted);
+  line-height: 1.5;
+}
+.tf-cdAiGitAck input[type="checkbox"] {
+  margin-top: 2px;
+  accent-color: var(--tf-lav);
+}

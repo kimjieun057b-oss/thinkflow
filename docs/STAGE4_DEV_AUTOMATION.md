@@ -104,10 +104,12 @@ export interface Task {
 
 ## 8. Git 전제 조건
 
-`applying` 진입 직전에 프로젝트 루트의 git 상태를 확인한다.
+> **상태: 구현 완료 (2026-12-01).**
 
-- uncommitted 변경이 있으면 Gate 1 승인 화면에 경고를 같이 띄우고 "계속/중단"을 선택하게 한다(규칙: LOCAL-BRIDGE-SECURITY.md "파일 변경 전 확인").
-- 루트가 git 저장소가 아니면(새로 만든 프로젝트 등) 자동으로 `git init`하지 않고, 사용자에게 먼저 물어본다.
+`applying` 진입 직전(Gate 1 승인 화면에서) 프로젝트 루트의 git 상태를 확인한다(`git-status.ts`의 `checkGitStatus`).
+
+- uncommitted 변경이 있으면 Gate 1 승인 화면에 경고를 같이 띄운다(규칙: LOCAL-BRIDGE-SECURITY.md "파일 변경 전 확인"). "계속/중단"은 체크박스("커밋되지 않은 변경이 있어도 계속 진행합니다")로 구현 — 체크해야 "계획 승인" 버튼이 활성화된다.
+- 루트가 git 저장소가 아니면(새로 만든 프로젝트 등) 자동으로 `git init`하지 않고, 경고와 함께 "git init 실행" 버튼을 보여준다. 이 버튼을 누르지 않으면 체크박스("git 없이(복구 지점 없이) 계속 진행합니다")로도 진행할 수 있다 — git 자체를 강제하지는 않는다.
 
 ## 9. 테스트 allowlist
 
@@ -171,7 +173,7 @@ function buildPlanPrompt(context: PlanContext): string { /* ... */ }
 
 - [x] 7절의 Claude Code permission 설정이 실제로 기대대로 동작하는지 PoC 확인 — 완료, `dontAsk`+`allow`로 확인됨.
 - [ ] Bash 도구를 통한 Edit 규칙 우회 가능성(7절 "남은 한계") — Gate 2에서 테스트 명령 실행을 붙일 때 같이 점검.
-- [ ] 프로젝트가 git 저장소가 아닐 때 `git init` 제안 UX 확정.
+- [x] 프로젝트가 git 저장소가 아닐 때 `git init` 제안 UX 확정 — Gate 1 화면에 경고+버튼으로 구현.
 - [ ] diff가 너무 길 때 Gate 2/3 UI에 어떻게 요약해서 보여줄지(전체 diff vs `--stat`).
 
 ## 14. 구현 순서 제안
@@ -179,7 +181,7 @@ function buildPlanPrompt(context: PlanContext): string { /* ... */ }
 1. ~~`Task`에 `phase`/`allowedPaths`/`diffSummary`/`testCommand`/`testResult` 필드 추가 + 마이그레이션.~~ (완료)
 2. ~~Gate 1(계획 승인 + 파일 목록 추출)까지만 먼저 구현하고 화면에서 확인.~~ (완료)
 3. ~~allowedPaths 강제 PoC(7절) → 되면 `applying`에 적용, 안 되면 사후검증 폴백 구현.~~ (완료 — `dontAsk`+`permissions.allow`로 구현)
-4. Git 상태 확인(8절) 붙이기.
+4. ~~Git 상태 확인(8절) 붙이기.~~ (완료 — Gate 1 화면에 경고 + `git init` 버튼)
 5. 테스트 allowlist(9절) + Gate 2 + `testing` 구현.
 6. Gate 3 + 카드 반영 + `update_card_status` 파이프라인 제외(6절).
 7. 테스트 실패 3분기(10절) 구현.
