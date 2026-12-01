@@ -81,7 +81,16 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
   const filesDraftText = filesDraft ?? (planTask?.allowedPaths ?? []).join("\n");
   const currentGitStatus =
     planTask && gitStatus?.taskId === planTask.id ? gitStatus.status : null;
-  const gitNeedsAck = !!currentGitStatus && !(currentGitStatus.isRepo && currentGitStatus.isClean);
+  const draftPaths = filesDraftText
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  // 진짜 위험한 경우는 "지금 승인하려는 파일"과 "이미 커밋 안 된 파일"이 겹칠 때뿐이다 —
+  // 안 겹치면 그 dirty 파일은 어차피 AI가 못 건드리므로(allowedPaths 강제) 경고가 필요 없다.
+  const overlapFiles = currentGitStatus
+    ? currentGitStatus.changedFiles.filter((f) => draftPaths.includes(f))
+    : [];
+  const gitNeedsAck = !!currentGitStatus && (!currentGitStatus.isRepo || overlapFiles.length > 0);
 
   const pollTask = useCallback(
     (taskId: string, onUpdate: (task: Task) => void) => {
@@ -208,7 +217,10 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
           <textarea
             className="tf-cdTextarea"
             value={filesDraftText}
-            onChange={(e) => setFilesDraft(e.target.value)}
+            onChange={(e) => {
+              setFilesDraft(e.target.value);
+              setGitWarningAck(false);
+            }}
             rows={4}
           />
 
@@ -223,15 +235,28 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
               </button>
             </div>
           )}
-          {currentGitStatus && currentGitStatus.isRepo && !currentGitStatus.isClean && (
+          {currentGitStatus && currentGitStatus.isRepo && overlapFiles.length > 0 && (
             <div className="tf-cdAiGitWarn">
               <p className="tf-cdAiNote">
-                커밋되지 않은 변경사항이 {currentGitStatus.changedFiles.length}개 있습니다:{" "}
-                {currentGitStatus.changedFiles.slice(0, 5).join(", ")}
-                {currentGitStatus.changedFiles.length > 5 ? " ..." : ""}
+                지금 승인하려는 파일 중 {overlapFiles.length}개가 이미 커밋되지 않은 상태입니다:{" "}
+                {overlapFiles.slice(0, 5).join(", ")}
+                {overlapFiles.length > 5 ? " ..." : ""}. AI가 이 파일을 고치면 직접 고친 내용과
+                섞여서, 나중에 AI가 바꾼 부분만 따로 되돌리기 어려워집니다. 먼저 커밋하거나
+                `git stash`로 치워두는 걸 권장합니다.
               </p>
             </div>
           )}
+          {currentGitStatus &&
+            currentGitStatus.isRepo &&
+            !currentGitStatus.isClean &&
+            overlapFiles.length === 0 && (
+              <p className="tf-cdAiNote">
+                커밋되지 않은 변경사항이 {currentGitStatus.changedFiles.length}개 있지만, 지금
+                승인하려는 파일과는 겹치지 않습니다. (
+                {currentGitStatus.changedFiles.slice(0, 5).join(", ")}
+                {currentGitStatus.changedFiles.length > 5 ? " ..." : ""})
+              </p>
+            )}
           {gitNeedsAck && (
             <label className="tf-cdAiGitAck">
               <input
@@ -240,7 +265,7 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
                 onChange={(e) => setGitWarningAck(e.target.checked)}
               />
               {currentGitStatus?.isRepo
-                ? "커밋되지 않은 변경이 있어도 계속 진행합니다"
+                ? "겹치는 파일에 커밋되지 않은 변경이 있어도 계속 진행합니다"
                 : "git 없이(복구 지점 없이) 계속 진행합니다"}
             </label>
           )}
