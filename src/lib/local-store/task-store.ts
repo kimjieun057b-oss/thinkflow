@@ -6,7 +6,7 @@ import { filterPathsWithinRoot } from "@/lib/claude-code/plan-files";
 
 import { resolveTasksFile } from "./paths";
 import { getRegistryEntry } from "./registry";
-import type { Task, TaskKind } from "@/types/task";
+import type { Task, TaskKind, TaskTestResult } from "@/types/task";
 
 function now(): string {
   return new Date().toISOString();
@@ -167,6 +167,87 @@ export async function rejectPlan(projectId: string, taskId: string): Promise<Tas
     ...tasks[idx],
     phase: null,
     allowedPaths: null,
+    updatedAt: now(),
+  };
+  tasks[idx] = updated;
+  await writeTasks(entry.rootPath, tasks);
+  return updated;
+}
+
+/**
+ * execute가 성공하면 diff를 계산해 Gate 2(테스트 실행 승인) 대기 상태로 올린다.
+ * phase가 아직 null인 execute Task에만 적용한다(이미 다음 단계로 넘어갔으면 건너뜀).
+ */
+export async function markAwaitingTestApproval(
+  projectId: string,
+  taskId: string,
+  diffSummary: string | null,
+): Promise<Task | null> {
+  const entry = await getRegistryEntry(projectId);
+  if (!entry) return null;
+
+  const tasks = await readTasks(entry.rootPath);
+  const idx = tasks.findIndex((t) => t.id === taskId);
+  if (idx === -1) return null;
+  if (tasks[idx].kind !== "execute" || tasks[idx].status !== "success" || tasks[idx].phase !== null) {
+    return tasks[idx];
+  }
+
+  const updated: Task = {
+    ...tasks[idx],
+    phase: "awaiting_test_approval",
+    diffSummary,
+    updatedAt: now(),
+  };
+  tasks[idx] = updated;
+  await writeTasks(entry.rootPath, tasks);
+  return updated;
+}
+
+/** Gate 2 승인: 선택한 테스트 명령으로 testing 단계에 들어간다. */
+export async function startTesting(
+  projectId: string,
+  taskId: string,
+  testCommand: string,
+): Promise<Task | null> {
+  const entry = await getRegistryEntry(projectId);
+  if (!entry) return null;
+
+  const tasks = await readTasks(entry.rootPath);
+  const idx = tasks.findIndex((t) => t.id === taskId);
+  if (idx === -1) return null;
+  if (tasks[idx].phase !== "awaiting_test_approval") return tasks[idx];
+
+  const updated: Task = {
+    ...tasks[idx],
+    phase: "testing",
+    testCommand,
+    testResult: null,
+    updatedAt: now(),
+  };
+  tasks[idx] = updated;
+  await writeTasks(entry.rootPath, tasks);
+  return updated;
+}
+
+/** testing 종료: 결과를 기록하고 Gate 3(카드 반영 승인) 대기 상태로 올린다. */
+export async function completeTesting(
+  projectId: string,
+  taskId: string,
+  testResult: TaskTestResult,
+): Promise<Task | null> {
+  const entry = await getRegistryEntry(projectId);
+  if (!entry) return null;
+
+  const tasks = await readTasks(entry.rootPath);
+  const idx = tasks.findIndex((t) => t.id === taskId);
+  if (idx === -1) return null;
+  if (tasks[idx].phase !== "testing") return tasks[idx];
+
+  const updated: Task = {
+    ...tasks[idx],
+    phase: "awaiting_result_approval",
+    testResult,
     updatedAt: now(),
   };
   tasks[idx] = updated;

@@ -43,3 +43,44 @@ export async function commitFiles(rootPath: string, files: string[]): Promise<vo
   await execFileAsync("git", ["add", "--", ...files], { cwd: rootPath });
   await execFileAsync("git", ["commit", "-m", "WIP: AI 작업 전 커밋"], { cwd: rootPath });
 }
+
+const MAX_DIFF_CHARS = 20_000;
+
+/**
+ * execute 완료 후 Gate 2에 보여줄 diff를 만든다 (docs/STAGE4_DEV_AUTOMATION.md 5절).
+ * 추적 중인 파일의 변경은 `git diff`로, 새로 생긴 파일은 목록만(diff 본문 없이) 덧붙인다.
+ * git 저장소가 아니면 null을 돌려준다 — Gate 1에서 이미 "git 없이 계속 진행"을 선택했을 수 있어서다.
+ */
+export async function buildDiffSummary(rootPath: string): Promise<string | null> {
+  try {
+    const { stdout: diff } = await execFileAsync("git", ["diff", "--no-color"], {
+      cwd: rootPath,
+      maxBuffer: 10 * 1024 * 1024,
+    });
+    const { stdout: statusOut } = await execFileAsync("git", ["status", "--porcelain"], {
+      cwd: rootPath,
+    });
+    const untracked = statusOut
+      .split("\n")
+      .filter((line) => line.startsWith("??"))
+      .map((line) => line.slice(3).trim())
+      .filter(Boolean);
+
+    const parts: string[] = [];
+    if (diff.trim()) parts.push(diff.trim());
+    if (untracked.length) {
+      parts.push(
+        `새로 생성된 파일 ${untracked.length}개(위 diff에는 나타나지 않음):\n${untracked
+          .map((f) => `- ${f}`)
+          .join("\n")}`,
+      );
+    }
+
+    const summary = parts.length ? parts.join("\n\n---\n\n") : "(변경 없음)";
+    return summary.length > MAX_DIFF_CHARS
+      ? `${summary.slice(0, MAX_DIFF_CHARS)}\n...(너무 길어 생략됨)`
+      : summary;
+  } catch {
+    return null;
+  }
+}

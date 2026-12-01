@@ -1,7 +1,9 @@
+import { buildDiffSummary } from "@/lib/local-store/git-status";
 import { getCard, getProjectRootPath } from "@/lib/local-store/project-data";
 import {
   completeTask,
   createTask,
+  markAwaitingTestApproval,
   setPlanFileCandidates,
 } from "@/lib/local-store/task-store";
 import type { Card } from "@/types/project";
@@ -142,6 +144,12 @@ async function executeInBackground(
       const candidates = extractPlannedFiles(result.resultText);
       const safePaths = filterPathsWithinRoot(rootPath, candidates);
       await setPlanFileCandidates(projectId, taskId, safePaths);
+    }
+
+    // Gate 2: execute가 성공하면 diff를 계산해 테스트 실행 승인 대기 상태로 올린다.
+    if (kind === "execute" && result.ok) {
+      const diffSummary = await buildDiffSummary(rootPath);
+      await markAwaitingTestApproval(projectId, taskId, diffSummary);
     }
   } catch (error) {
     await completeTask(projectId, taskId, {

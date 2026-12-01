@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { GitStatusResult } from "@/lib/local-store/git-status";
+import type { ProjectMeta, TestCommand } from "@/types/project";
 import type { Task } from "@/types/task";
 
 async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
@@ -47,6 +48,11 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
     null,
   );
   const [gitWarningAck, setGitWarningAck] = useState(false);
+  // Gate 2(테스트 실행 승인) 상태. taskId를 같이 들고 있어서 다른 execute Task로 넘어가면 버린다.
+  const [testCommands, setTestCommands] = useState<{ taskId: string; commands: TestCommand[] } | null>(
+    null,
+  );
+  const [selectedCommandId, setSelectedCommandId] = useState<string | null>(null);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(
@@ -77,6 +83,27 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
     };
   }, [planTask?.id, planTask?.phase, projectId]);
 
+  // Gate 2 승인 대기로 들어오면, 고를 수 있는 테스트 명령 목록(프로젝트 설정)을 조회한다.
+  useEffect(() => {
+    const taskId = executeTask?.id;
+    const phase = executeTask?.phase;
+    if (!taskId || phase !== "awaiting_test_approval") return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { project } = await requestJson<{ project: ProjectMeta }>(
+          `/api/bridge/projects/${projectId}`,
+        );
+        if (!cancelled) setTestCommands({ taskId, commands: project.testCommands });
+      } catch {
+        // 조회 실패해도 "등록된 테스트 명령 없음"으로 보일 뿐, 승인 자체를 막지 않는다.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [executeTask?.id, executeTask?.phase, projectId]);
+
   // 사용자가 아직 편집하지 않았으면(filesDraft === null) plan이 제안한 후보 목록을 보여준다.
   const filesDraftText = filesDraft ?? (planTask?.allowedPaths ?? []).join("\n");
   const currentGitStatus =
@@ -94,6 +121,8 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
   const needsRepoAck = !!currentGitStatus && !currentGitStatus.isRepo;
   // 겹치는 파일이 있으면 체크박스로 넘어가지 못하게 하고, 먼저 커밋해야만 승인할 수 있다.
   const blockedByOverlap = overlapFiles.length > 0;
+  const currentTestCommands =
+    executeTask && testCommands?.taskId === executeTask.id ? testCommands.commands : [];
 
   const pollTask = useCallback(
     (taskId: string, onUpdate: (task: Task) => void) => {
@@ -103,7 +132,7 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
             `/api/bridge/projects/${projectId}/tasks/${taskId}`,
           );
           onUpdate(task);
-          if (task.status === "running") {
+          if (task.status === "running" || task.phase === "testing") {
             pollTimer.current = setTimeout(tick, 2000);
           }
         } catch {
@@ -197,6 +226,8 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
 
   async function handleExecute() {
     setError(null);
+    setTestCommands(null);
+    setSelectedCommandId(null);
     try {
       const { task } = await requestJson<{ task: Task }>(
         `/api/bridge/projects/${projectId}/cards/${cardId}/execute`,
@@ -206,6 +237,21 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
       pollTask(task.id, setExecuteTask);
     } catch (err) {
       setError(err instanceof Error ? err.message : "실행에 실패했습니다.");
+    }
+  }
+
+  async function handleRunTest() {
+    if (!executeTask || !selectedCommandId) return;
+    setError(null);
+    try {
+      const { task } = await requestJson<{ task: Task }>(
+        `/api/bridge/projects/${projectId}/tasks/${executeTask.id}/run-test`,
+        { method: "POST", body: JSON.stringify({ commandId: selectedCommandId }) },
+      );
+      setExecuteTask(task);
+      pollTask(task.id, setExecuteTask);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "테스트 실행에 실패했습니다.");
     }
   }
 
@@ -322,6 +368,70 @@ export function AiTaskPanel({ projectId, cardId }: { projectId: string; cardId: 
       )}
 
       {executeTask && <TaskResult task={executeTask} runningLabel="실행" />}
+
+      {executeTask?.phase === "awaiting_test_approval" && (
+        <div className="tf-cdAiGate">
+          <p className="tf-cdAiNote">변경 내용(diff)입니다. 확인하고 실행할 테스트를 고르세요.</p>
+          <pre className="tf-cdAiDiff">{executeTask.diffSummary || "(변경 없음)"}</pre>
+
+          {currentTestCommands.length === 0 ? (
+            <p className="tf-cdAiNote">
+              등록된 테스트 명령이 없습니다. 프로젝트 설정(연필 아이콘)에서 먼저 추가하세요.
+            </p>
+          ) : (
+            <select
+              className="tf-cdSelect"
+              value={selectedCommandId ?? ""}
+              onChange={(e) => setSelectedCommandId(e.target.value || null)}
+            >
+              <option value="" disabled>
+                실행할 테스트 명령 선택
+              </option>
+              {currentTestCommands.map((tc) => (
+                <option key={tc.id} value={tc.id}>
+                  {tc.label} ({tc.command})
+                </option>
+              ))}
+            </select>
+          )}
+
+          <div className="tf-cdAiGateActions">
+            <button
+              type="button"
+              className="tf-btn tf-btnDark"
+              onClick={handleRunTest}
+              disabled={!selectedCommandId}
+            >
+              테스트 실행
+            </button>
+          </div>
+        </div>
+      )}
+
+      {executeTask?.phase === "testing" && (
+        <p className="tf-cdAiRunning">
+          테스트 실행 중입니다... ({executeTask.testCommand})
+        </p>
+      )}
+
+      {executeTask?.phase === "awaiting_result_approval" && executeTask.testResult && (
+        <div className="tf-cdAiGate">
+          <p
+            className={
+              executeTask.testResult.exitCode === 0 ? "tf-cdAiNote" : "tf-cdAiError"
+            }
+          >
+            {executeTask.testResult.exitCode === 0 ? "테스트 성공" : "테스트 실패"} (종료 코드{" "}
+            {executeTask.testResult.exitCode}, 명령: {executeTask.testCommand})
+          </p>
+          {executeTask.testResult.stdout && (
+            <pre className="tf-cdAiDiff">{executeTask.testResult.stdout}</pre>
+          )}
+          {executeTask.testResult.stderr && (
+            <pre className="tf-cdAiDiff tf-cdAiDiffError">{executeTask.testResult.stderr}</pre>
+          )}
+        </div>
+      )}
 
       {error && <p className="tf-cdAiError">{error}</p>}
 

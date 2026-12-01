@@ -85,6 +85,8 @@ export interface Task {
 
 **파일 목록 추출 방법**: plan 프롬프트 끝에 "수정할 파일 경로를 ` ```files ` 코드블록에 한 줄씩 나열하라"는 지시를 추가해 정규식으로 안전하게 추출한다(자유 텍스트 NLP 파싱 대신). 추출된 각 경로는 `resolveProjectFile`과 동일한 방식으로 프로젝트 루트 하위인지 검증하고, 벗어나면 제거하고 사용자에게 알린다.
 
+**Gate 2 구현 완료 (2026-12-01).** execute(`applying`)가 성공하면 `git diff`(추적 파일) + 새로 생긴 파일 목록(`git-status.ts`의 `buildDiffSummary`)을 계산해 `phase: "awaiting_test_approval"`로 올린다. 화면에 diff를 보여주고, 프로젝트의 테스트 명령 허용 목록(9절)에서 하나를 고르게 한다. "테스트 실행"을 누르면 서버가 `commandId`로 allowlist를 다시 조회해(클라이언트가 보낸 명령 문자열을 신뢰하지 않음) 실제 명령을 찾고, `phase: "testing"`으로 전환 후 백그라운드에서 실행한다(`run-tests.ts`). 끝나면 종료 코드·stdout·stderr를 `testResult`에 기록하고 `phase: "awaiting_result_approval"`로 올린다 — 그 결과를 화면에 보여주는 데서 지금은 멈춘다(Gate 3와 테스트 실패 3분기는 아직 없음, 6·7절 참고).
+
 ## 6. MCP 도구 역할 변경
 
 - `get_card_context`: 변경 없음(읽기, 모든 phase에서 허용).
@@ -181,9 +183,9 @@ function buildPlanPrompt(context: PlanContext): string { /* ... */ }
 ## 13. 열린 질문 / 구현 전에 확인할 것
 
 - [x] 7절의 Claude Code permission 설정이 실제로 기대대로 동작하는지 PoC 확인 — 완료, `dontAsk`+`allow`로 확인됨.
-- [ ] Bash 도구를 통한 Edit 규칙 우회 가능성(7절 "남은 한계") — Gate 2에서 테스트 명령 실행을 붙일 때 같이 점검.
+- [ ] Bash 도구를 통한 Edit 규칙 우회 가능성(7절 "남은 한계") — Gate 2의 테스트 실행은 Claude Code 세션이 아니라 일반 프로세스 실행(`run-tests.ts`)이라 이 질문과는 무관하다. `applying` 단계(Claude Code 세션) 자체의 Bash 우회 가능성은 아직 점검 전.
 - [x] 프로젝트가 git 저장소가 아닐 때 `git init` 제안 UX 확정 — Gate 1 화면에 경고+버튼으로 구현.
-- [ ] diff가 너무 길 때 Gate 2/3 UI에 어떻게 요약해서 보여줄지(전체 diff vs `--stat`).
+- [x] diff가 너무 길 때 Gate 2/3 UI에 어떻게 요약해서 보여줄지 — 일단 2만 자에서 단순 자르기(`...(너무 길어 생략됨)`)로 구현. `--stat` 같은 더 나은 요약은 나중에 필요해지면 고려.
 
 ## 14. 구현 순서 제안
 
@@ -191,7 +193,7 @@ function buildPlanPrompt(context: PlanContext): string { /* ... */ }
 2. ~~Gate 1(계획 승인 + 파일 목록 추출)까지만 먼저 구현하고 화면에서 확인.~~ (완료)
 3. ~~allowedPaths 강제 PoC(7절) → 되면 `applying`에 적용, 안 되면 사후검증 폴백 구현.~~ (완료 — `dontAsk`+`permissions.allow`로 구현)
 4. ~~Git 상태 확인(8절) 붙이기.~~ (완료 — Gate 1 화면에 경고 + `git init` 버튼)
-5. ~~테스트 allowlist(9절) 데이터 모델·관리 UI.~~ (완료) → Gate 2 UI + `testing` 실행 연동은 아직.
+5. ~~테스트 allowlist(9절) + Gate 2 UI(diff + 명령 선택) + `testing` 실행.~~ (완료)
 6. Gate 3 + 카드 반영 + `update_card_status` 파이프라인 제외(6절).
 7. 테스트 실패 3분기(10절) 구현.
 8. 로그/멱등성(12절) 전체 phase에 소급 적용, 재시작 복구 테스트.
