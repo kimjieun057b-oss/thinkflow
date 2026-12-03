@@ -206,6 +206,11 @@
   opacity: 0.55;
   cursor: not-allowed;
 }
+.tf-topbarActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 
 /* Workspace grids */
 .tf-workspace-overview {

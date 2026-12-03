@@ -16,6 +16,8 @@ type CardPatch = Partial<
 export function CardDetailPanel({
   projectId,
   card,
+  projectDoneCount,
+  projectCardCount,
   onUpdateCard,
   onDeleteCard,
   onAddTodo,
@@ -24,6 +26,8 @@ export function CardDetailPanel({
 }: {
   projectId: string;
   card: Card | null;
+  projectDoneCount: number;
+  projectCardCount: number;
   onUpdateCard: (patch: CardPatch) => void;
   onDeleteCard: () => void;
   onAddTodo: (title: string) => void;
@@ -230,6 +234,10 @@ export function CardDetailPanel({
         key={card.id}
         projectId={projectId}
         cardId={card.id}
+        cardTitle={card.title}
+        cardStatus={card.status}
+        projectDoneCount={projectDoneCount}
+        projectCardCount={projectCardCount}
         onUpdateCard={(patch) => onUpdateCard(patch)}
       />
     </div>

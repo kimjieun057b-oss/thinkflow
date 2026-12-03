@@ -33,6 +33,9 @@ export const docAnalysisResultSchema = z
   .object({
     cards: cardProposalListSchema,
     connections: z.array(cardConnectionProposalSchema).max(200).default([]),
+    // 문서에 명시적으로 드러나지 않으면 추측하지 않고 빈 문자열로 둔다.
+    techStack: z.string().trim().max(3000).default(""),
+    designSystem: z.string().trim().max(3000).default(""),
   })
   .transform((data) => ({
     ...data,

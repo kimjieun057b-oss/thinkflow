@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import type { GitStatusResult } from "@/lib/local-store/git-status";
 import { CARD_STATUSES, CARD_STATUS_LABEL } from "@/constants/card";
@@ -41,10 +42,19 @@ function TaskResult({ task, runningLabel }: { task: Task; runningLabel: string }
 export function AiTaskPanel({
   projectId,
   cardId,
+  cardTitle,
+  cardStatus,
+  projectDoneCount,
+  projectCardCount,
   onUpdateCard,
 }: {
   projectId: string;
   cardId: string;
+  cardTitle: string;
+  cardStatus: CardStatus;
+  /** Gate 3 반영 시 "N/M카드 완료" 토스트에 쓸, 반영 전 기준 프로젝트 전체 진행도. */
+  projectDoneCount: number;
+  projectCardCount: number;
   /** Gate 3 반영 — 기존 카드 상태 수정 경로(card-detail-panel의 상태 선택)를 그대로 재사용한다. */
   onUpdateCard: (patch: { status: CardStatus }) => void;
 }) {
@@ -295,6 +305,13 @@ export function AiTaskPanel({
     try {
       if (status) {
         onUpdateCard({ status });
+        // 개발 진행도 토스트 — "건너뛰기"(status===null)는 반영한 게 없어 띄우지 않는다.
+        const wasDone = cardStatus === "done";
+        const isDone = status === "done";
+        const adjustedDoneCount = projectDoneCount + (isDone === wasDone ? 0 : isDone ? 1 : -1);
+        toast.success(
+          `"${cardTitle}" 처리 완료 — 프로젝트 진행 ${adjustedDoneCount}/${projectCardCount}카드`,
+        );
       }
       const { task } = await requestJson<{ task: Task }>(
         `/api/bridge/projects/${projectId}/tasks/${executeTask.id}/finalize`,

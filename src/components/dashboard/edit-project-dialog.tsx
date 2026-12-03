@@ -18,6 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { FolderBrowserDialog } from "@/components/shared/folder-browser-dialog";
 
 const DEFAULT_TEST_TIMEOUT_MS = 120_000;
 
@@ -38,8 +39,11 @@ export function EditProjectDialog({
   const router = useRouter();
   const [name, setName] = useState(project.name);
   const [goal, setGoal] = useState(project.goal);
+  const [techStack, setTechStack] = useState(project.techStack);
+  const [designSystem, setDesignSystem] = useState(project.designSystem);
   const [rootPath, setRootPath] = useState(project.rootPath);
   const [rootPathChangeAck, setRootPathChangeAck] = useState(false);
+  const [browserOpen, setBrowserOpen] = useState(false);
   const [testCommands, setTestCommands] = useState<TestCommand[]>(project.testCommands);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,13 +56,23 @@ export function EditProjectDialog({
     if (open) {
       setName(project.name);
       setGoal(project.goal);
+      setTechStack(project.techStack);
+      setDesignSystem(project.designSystem);
       setRootPath(project.rootPath);
       setRootPathChangeAck(false);
       setTestCommands(project.testCommands);
       setError(null);
       setConfirmingDelete(false);
     }
-  }, [open, project.name, project.goal, project.rootPath, project.testCommands]);
+  }, [
+    open,
+    project.name,
+    project.goal,
+    project.techStack,
+    project.designSystem,
+    project.rootPath,
+    project.testCommands,
+  ]);
 
   async function handleDelete() {
     setDeleting(true);
@@ -106,6 +120,8 @@ export function EditProjectDialog({
         body: JSON.stringify({
           name,
           goal,
+          techStack,
+          designSystem,
           testCommands: validTestCommands,
           rootPath: rootPathChanged ? rootPath.trim() : undefined,
         }),
@@ -128,6 +144,7 @@ export function EditProjectDialog({
   }
 
   return (
+    <>
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <form onSubmit={handleSubmit}>
@@ -156,17 +173,45 @@ export function EditProjectDialog({
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`edit-rootPath-${project.id}`}>로컬 경로</Label>
-              <Input
-                id={`edit-rootPath-${project.id}`}
-                value={rootPath}
-                onChange={(e) => {
-                  setRootPath(e.target.value);
-                  setRootPathChangeAck(false);
-                }}
-                placeholder="프로젝트 코드가 있는 폴더의 절대 경로"
-                required
+              <Label htmlFor={`edit-techStack-${project.id}`}>기술 스택</Label>
+              <p className="text-xs text-muted-foreground">
+                직접 작성하거나, 워크스페이스의 &ldquo;문서로 카드 생성&rdquo;에서 PRD 분석
+                결과로 채울 수 있습니다. 개발 작업 시 프로젝트 CLAUDE.md에 반영됩니다.
+              </p>
+              <Textarea
+                id={`edit-techStack-${project.id}`}
+                value={techStack}
+                onChange={(e) => setTechStack(e.target.value)}
+                placeholder={"예: Frontend: Next.js + TypeScript\nDB: PostgreSQL"}
               />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`edit-designSystem-${project.id}`}>디자인 시스템</Label>
+              <Textarea
+                id={`edit-designSystem-${project.id}`}
+                value={designSystem}
+                onChange={(e) => setDesignSystem(e.target.value)}
+                placeholder="예: 색상 토큰, 타이포그래피, 컴포넌트 규칙 등"
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`edit-rootPath-${project.id}`}>로컬 경로</Label>
+              <div className="flex gap-1.5">
+                <Input
+                  id={`edit-rootPath-${project.id}`}
+                  value={rootPath}
+                  onChange={(e) => {
+                    setRootPath(e.target.value);
+                    setRootPathChangeAck(false);
+                  }}
+                  placeholder="프로젝트 코드가 있는 폴더의 절대 경로"
+                  required
+                  className="flex-1"
+                />
+                <Button type="button" variant="outline" onClick={() => setBrowserOpen(true)}>
+                  찾아보기
+                </Button>
+              </div>
               {rootPathChanged && (
                 <label className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-2 text-xs text-destructive">
                   <input
@@ -298,5 +343,15 @@ export function EditProjectDialog({
         </form>
       </DialogContent>
     </Dialog>
+    <FolderBrowserDialog
+      open={browserOpen}
+      onOpenChange={setBrowserOpen}
+      initialPath={rootPath}
+      onSelect={(path) => {
+        setRootPath(path);
+        setRootPathChangeAck(false);
+      }}
+    />
+    </>
   );
 }

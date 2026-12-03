@@ -4,6 +4,9 @@ import path from "node:path";
 // 프로젝트 데이터는 각자의 루트 폴더 밖으로 나가지 않고, 레지스트리는 홈 디렉터리에 별도 보관한다.
 export const REGISTRY_DIR = path.join(os.homedir(), ".thinkflow");
 export const REGISTRY_FILE = path.join(REGISTRY_DIR, "registry.json");
+// 모든 프로젝트에 공통으로 적용되는 규칙/제약사항(마크다운). 프로젝트별 데이터가 아니라
+// 레지스트리처럼 홈 디렉터리에 둔다.
+export const COMMON_RULES_FILE = path.join(REGISTRY_DIR, "common-claude.md");
 
 // 루트 경로를 지정하지 않았을 때 쓰는 기본 프로젝트 폴더.
 export const PROJECTS_BASE_DIR = path.join(os.homedir(), "ThinkFlowProjects");
@@ -68,6 +71,12 @@ export function resolveDocFile(rootPath: string, fileName: string): string {
 
 export function resolveThinkflowDir(rootPath: string): string {
   return path.join(path.resolve(rootPath), ".thinkflow");
+}
+
+// 프로젝트 루트에 ThinkFlow가 생성/동기화하는 CLAUDE.md. 고정된 파일명이라 경로 이탈
+// 걱정이 없으므로 resolveProjectFile처럼 별도 검증 없이 단순 join만 한다.
+export function resolveClaudeMdFile(rootPath: string): string {
+  return path.join(path.resolve(rootPath), "CLAUDE.md");
 }
 
 export function resolveTasksFile(rootPath: string): string {

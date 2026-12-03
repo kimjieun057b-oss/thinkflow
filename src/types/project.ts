@@ -45,6 +45,10 @@ export interface ProjectMeta {
   goal: string;
   rootPath: string;
   testCommands: TestCommand[];
+  /** 자유 텍스트/마크다운. 수기로 작성하거나 "문서로 카드 생성" 분석 결과에서 반영한다. */
+  techStack: string;
+  /** 자유 텍스트/마크다운. 수기로 작성하거나 "문서로 카드 생성" 분석 결과에서 반영한다. */
+  designSystem: string;
   createdAt: string;
   updatedAt: string;
 }

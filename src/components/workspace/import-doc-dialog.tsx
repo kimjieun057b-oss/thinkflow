@@ -105,14 +105,20 @@ export function ImportDocDialog({
   onOpenChange,
   projectId,
   cardCount,
+  currentTechStack,
+  currentDesignSystem,
   onImported,
+  onProjectInfoApplied,
   onStatusChange,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   projectId: string;
   cardCount: number;
+  currentTechStack: string;
+  currentDesignSystem: string;
   onImported: (cards: Card[], connections: CardConnection[]) => void;
+  onProjectInfoApplied?: (techStack: string, designSystem: string) => void;
   onStatusChange?: (status: ImportDocStatus) => void;
 }) {
   const [step, setStep] = useState<Step>("select");
@@ -123,6 +129,9 @@ export function ImportDocDialog({
   const [proposals, setProposals] = useState<CardProposal[]>([]);
   const [connectionProposals, setConnectionProposals] = useState<CardConnectionProposal[]>([]);
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [extractedTechStack, setExtractedTechStack] = useState("");
+  const [extractedDesignSystem, setExtractedDesignSystem] = useState("");
+  const [applyProjectInfo, setApplyProjectInfo] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -154,6 +163,9 @@ export function ImportDocDialog({
     setProposals([]);
     setConnectionProposals([]);
     setSelected(new Set());
+    setExtractedTechStack("");
+    setExtractedDesignSystem("");
+    setApplyProjectInfo(true);
     setError(null);
     setSubmitting(false);
     setCancelling(false);
@@ -170,10 +182,14 @@ export function ImportDocDialog({
           const parsed = JSON.parse(task.resultText || "{}") as {
             cards: CardProposal[];
             connections: CardConnectionProposal[];
+            techStack?: string;
+            designSystem?: string;
           };
           setProposals(parsed.cards);
           setConnectionProposals(parsed.connections);
           setSelected(new Set(parsed.cards.map((_, i) => i)));
+          setExtractedTechStack(parsed.techStack ?? "");
+          setExtractedDesignSystem(parsed.designSystem ?? "");
           setStep("review");
           if (!openRef.current) {
             toast.success(
@@ -420,6 +436,26 @@ export function ImportDocDialog({
       }
     }
 
+    if (applyProjectInfo && (extractedTechStack || extractedDesignSystem)) {
+      try {
+        await requestJson(`/api/bridge/projects/${projectId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            techStack: extractedTechStack || undefined,
+            designSystem: extractedDesignSystem || undefined,
+          }),
+        });
+        onProjectInfoApplied?.(extractedTechStack, extractedDesignSystem);
+      } catch (err) {
+        toast.error(
+          err instanceof Error
+            ? `카드는 추가되었지만 기술 스택/디자인 시스템 반영에 실패했습니다: ${err.message}`
+            : "카드는 추가되었지만 기술 스택/디자인 시스템 반영에 실패했습니다.",
+        );
+      }
+    }
+
     onImported(createdCards, connections);
     reset();
     onOpenChange(false);
@@ -490,6 +526,35 @@ export function ImportDocDialog({
               <p className="text-xs text-muted-foreground">
                 창을 닫아도 분석은 계속됩니다. 완료되면 알려드립니다.
               </p>
+            </div>
+          )}
+
+          {step === "review" && (extractedTechStack || extractedDesignSystem) && (
+            <div className="flex flex-col gap-2 rounded-lg border border-border p-3 text-sm">
+              {extractedTechStack && (
+                <div>
+                  <span className="text-xs font-medium text-muted-foreground">기술 스택</span>
+                  <p className="whitespace-pre-wrap text-foreground">{extractedTechStack}</p>
+                </div>
+              )}
+              {extractedDesignSystem && (
+                <div>
+                  <span className="text-xs font-medium text-muted-foreground">디자인 시스템</span>
+                  <p className="whitespace-pre-wrap text-foreground">{extractedDesignSystem}</p>
+                </div>
+              )}
+              <label className="flex items-start gap-2 text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-3.5 accent-primary"
+                  checked={applyProjectInfo}
+                  onChange={(e) => setApplyProjectInfo(e.target.checked)}
+                />
+                <span>
+                  프로젝트에 반영
+                  {(currentTechStack || currentDesignSystem) && " (기존 내용을 덮어씁니다)"}
+                </span>
+              </label>
             </div>
           )}
 

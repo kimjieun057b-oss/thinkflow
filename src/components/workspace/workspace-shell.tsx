@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   CheckCircle2Icon,
   DownloadIcon,
@@ -53,6 +54,7 @@ export function WorkspaceShell({
   initialCards: Card[];
   initialConnections: CardConnection[];
 }) {
+  const router = useRouter();
   const [cards, setCards] = useState(initialCards);
   const [connections, setConnections] = useState(initialConnections);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
@@ -355,6 +357,8 @@ export function WorkspaceShell({
           <CardDetailPanel
             projectId={project.id}
             card={selectedCard}
+            projectDoneCount={doneCount}
+            projectCardCount={cards.length}
             onUpdateCard={(patch) => selectedCard && handleUpdateCard(selectedCard.id, patch)}
             onDeleteCard={() => selectedCard && handleDeleteCard(selectedCard.id)}
             onAddTodo={(title) => selectedCard && handleAddTodo(selectedCard.id, title)}
@@ -372,7 +376,10 @@ export function WorkspaceShell({
         onOpenChange={setImportOpen}
         projectId={project.id}
         cardCount={cards.length}
+        currentTechStack={project.techStack}
+        currentDesignSystem={project.designSystem}
         onImported={handleImportCards}
+        onProjectInfoApplied={() => router.refresh()}
         onStatusChange={setImportStatus}
       />
       <ClearAllCardsDialog

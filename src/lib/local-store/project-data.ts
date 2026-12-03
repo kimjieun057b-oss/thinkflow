@@ -3,6 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 
+import { syncProjectClaudeMd } from "@/lib/claude-code/claude-md-sync";
+
 import {
   assertAbsoluteRootPath,
   PROJECTS_BASE_DIR,
@@ -193,6 +195,16 @@ async function writeJsonFile(filePath: string, data: unknown): Promise<void> {
   await fs.writeFile(filePath, `${JSON.stringify(data, null, 2)}\n`, "utf-8");
 }
 
+// CLAUDE.md 동기화는 project.json 저장의 부가 효과일 뿐, 실패해도 프로젝트 데이터 저장
+// 자체를 막지 않는다 (트랜잭션의 일부가 아님).
+async function syncClaudeMdBestEffort(rootPath: string, meta: ProjectMeta): Promise<void> {
+  try {
+    await syncProjectClaudeMd(rootPath, meta);
+  } catch {
+    // ignore — CLAUDE.md 동기화 실패는 조용히 무시한다.
+  }
+}
+
 function computeProgress(card: Pick<Card, "todos" | "status">): number {
   if (card.todos.length === 0) {
     return card.status === "done" ? 100 : 0;
@@ -209,8 +221,13 @@ async function readProjectMeta(rootPath: string): Promise<ProjectMeta | null> {
     null,
   );
   if (!meta) return null;
-  // testCommands 필드 도입 전에 저장된 project.json에는 이 필드가 없을 수 있다.
-  return { ...meta, testCommands: meta.testCommands ?? [] } as ProjectMeta;
+  // testCommands/techStack/designSystem 필드 도입 전에 저장된 project.json에는 이 필드들이 없을 수 있다.
+  return {
+    ...meta,
+    testCommands: meta.testCommands ?? [],
+    techStack: meta.techStack ?? "",
+    designSystem: meta.designSystem ?? "",
+  } as ProjectMeta;
 }
 
 async function writeProjectMeta(rootPath: string, meta: ProjectMeta): Promise<void> {
@@ -274,6 +291,8 @@ export async function createProject(input: {
     goal: input.goal,
     rootPath: normalizedRoot,
     testCommands: [],
+    techStack: "",
+    designSystem: "",
     createdAt: timestamp,
     updatedAt: timestamp,
   };
@@ -286,6 +305,7 @@ export async function createProject(input: {
   );
 
   await addRegistryEntry({ id, rootPath: normalizedRoot, createdAt: timestamp });
+  await syncClaudeMdBestEffort(normalizedRoot, meta);
 
   return meta;
 }
@@ -364,7 +384,7 @@ export async function scanForProjects(rawBaseDir?: string): Promise<{
 
 export async function updateProject(
   projectId: string,
-  patch: Partial<Pick<ProjectMeta, "name" | "goal" | "testCommands">>,
+  patch: Partial<Pick<ProjectMeta, "name" | "goal" | "testCommands" | "techStack" | "designSystem">>,
 ): Promise<ProjectMeta | null> {
   const entry = await getRegistryEntry(projectId);
   if (!entry) return null;
@@ -374,6 +394,7 @@ export async function updateProject(
 
   const updated: ProjectMeta = { ...meta, ...patch, updatedAt: now() };
   await writeProjectMeta(entry.rootPath, updated);
+  await syncClaudeMdBestEffort(entry.rootPath, updated);
   return updated;
 }
 

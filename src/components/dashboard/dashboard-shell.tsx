@@ -1,5 +1,6 @@
 import type { ProjectMeta } from "@/types/project";
 import { AppShell } from "@/components/shell/app-shell";
+import { CommonRulesButton } from "@/components/dashboard/common-rules-button";
 import { NewProjectButton } from "@/components/dashboard/new-project-button";
 import { ProjectCard } from "@/components/dashboard/project-card";
 
@@ -10,7 +11,10 @@ export function DashboardShell({ projects }: { projects: ProjectMeta[] }) {
       crumb="PROJECTS"
       title="ThinkFlow 프로젝트 대시보드"
       topbarAction={
-        <NewProjectButton className="tf-btn tf-btnDark">＋ 새 프로젝트</NewProjectButton>
+        <div className="tf-topbarActions">
+          <CommonRulesButton className="tf-btn">⚙ 공통 규칙</CommonRulesButton>
+          <NewProjectButton className="tf-btn tf-btnDark">＋ 새 프로젝트</NewProjectButton>
+        </div>
       }
     >
       <section className="tf-workspace-overview">
