@@ -199,21 +199,33 @@ UI가 직접 호출하는 로컬 API. PRD 9.1 F-01~F-04 대응. Next.js Route Ha
 
 Stage 1에서는 `docs/` 폴더 자체는 프로젝트 생성 시 함께 만들지만(향후 RAG 색인 대상), 목록·검색 API는 아직 없다.
 
-### 4.5 Claude Code 실행 — 구현 (Stage 2)
+### 4.5 Claude Code 실행 + 개발 자동화 파이프라인 — 구현 (Stage 2 + Stage 4 Gate 1~3)
 
-| Method | Endpoint                                                | 기능                            | 상태 |
-| ------ | ------------------------------------------------------------ | ---------------------------------- | ---- |
-| POST   | `/api/bridge/projects/[id]/cards/[cardId]/plan`               | 선택 카드 기준 작업 계획 생성 요청(Claude Code `--permission-mode plan` 호출) | 구현 |
-| POST   | `/api/bridge/projects/[id]/cards/[cardId]/execute`            | 승인된 작업을 Claude Code CLI에 전달(`--permission-mode acceptEdits`) | 구현 |
-| GET    | `/api/bridge/projects/[id]/tasks/[taskId]`                    | 실행 상태/결과/비용 조회            | 구현 |
+| Method | Endpoint                                                          | 기능                                                                                  | 상태 |
+| ------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- | ---- |
+| POST   | `/api/bridge/projects/[id]/cards/[cardId]/plan`                           | 선택 카드 기준 작업 계획 생성(Claude Code `--permission-mode plan` 호출, 읽기 전용)              | 구현 |
+| POST   | `/api/bridge/projects/[id]/cards/[cardId]/execute`                        | 승인된 파일 범위(`allowedPaths`)에서 실제 코드 수정 실행. `previousFailure`를 body로 주면 Gate 3 "재시도" | 구현 |
+| GET    | `/api/bridge/projects/[id]/tasks/[taskId]`                                | Task 상태/`phase`/결과/비용 조회 (polling 대상)                                             | 구현 |
+| POST   | `/api/bridge/projects/[id]/tasks/[taskId]/approve-plan`                   | **Gate 1**: plan이 제안한(또는 사용자가 수정한) 파일 목록을 `allowedPaths`로 확정                  | 구현 |
+| POST   | `/api/bridge/projects/[id]/tasks/[taskId]/reject-plan`                    | Gate 1 거부 — 파이프라인 중단(`cancelled`)                                                  | 구현 |
+| POST   | `/api/bridge/projects/[id]/tasks/[taskId]/run-test`                       | **Gate 2**: body의 `commandId`로 프로젝트 테스트 allowlist(STAGE4_DEV_AUTOMATION.md 9절) 중 하나를 서버가 다시 조회해 실행 | 구현 |
+| POST   | `/api/bridge/projects/[id]/tasks/[taskId]/finalize`                       | **Gate 3**: 테스트 결과 확인 후 파이프라인 마감 (카드 상태 반영은 클라이언트가 기존 카드 수정 API로 먼저 처리) | 구현 |
+| POST   | `/api/bridge/projects/[id]/tasks/[taskId]/cancel`                         | 실행 중인 Task 취소(돌고 있는 Claude Code 프로세스 중단 포함)                                    | 구현 |
+| GET    | `/api/bridge/projects/[id]/git-status`                                    | Gate 1 승인 전 커밋되지 않은 변경 확인(읽기 전용)                                                | 구현 |
+| POST   | `/api/bridge/projects/[id]/git-init`                                      | 사용자가 명시적으로 요청했을 때만 `git init` (자동 실행 없음)                                      | 구현 |
+| POST   | `/api/bridge/projects/[id]/git-commit`                                    | 승인하려는 파일과 겹치는 미커밋 변경만 골라 커밋("지금 커밋하기")                                   | 구현 |
 
-카드 상세 패널의 "AI 작업 패널"(`src/components/workspace/ai-task-panel.tsx`)이 이 세 엔드포인트를 호출·폴링한다.
+카드 상세 패널의 "AI 작업 패널"(`src/components/workspace/ai-task-panel.tsx`)이 이 엔드포인트들을 호출·폴링하며 Gate 1~3 화면(계획 승인 → 파일 범위 강제 → Git 상태 확인 → diff 확인·테스트 실행 → 카드 반영)을 구성한다. 파이프라인 전체 설계와 각 Gate의 세부 동작·검증 방법은 [STAGE4_DEV_AUTOMATION.md](STAGE4_DEV_AUTOMATION.md) 참고 — 아래는 API 레벨에서 알아야 할 것만 요약한다.
 
-- `plan`/`execute` 응답은 즉시 결과를 반환하지 않고 `{ "task": { id, status: "running" } }`(`202`)를 반환한다. `task-runner.ts`가 백그라운드에서 `claude -p`를 실행하고 완료되면 `task` 레코드를 `success`/`failed`로 갱신한다. 클라이언트는 `GET .../tasks/[taskId]`로 polling한다 (2초 간격, `ai-task-panel.tsx`).
-- 별도의 `/tasks/[taskId]/approve`·`/reject` 엔드포인트는 두지 않았다 — "실행" 버튼을 눌러 `execute`를 호출하는 행위 자체가 승인이다 (초안에서 구상했던 더 세밀한 승인 단계는 아직 없음).
-- Task 상태는 `running` → `success`/`failed` 2단계로만 구성했다. `resultText`는 Claude Code의 최종 텍스트 응답(계획 설명 또는 변경·검증 요약)이고, 변경 파일 diff를 구조화해서 보여주는 기능은 아직 없다(사용자가 직접 파일을 확인해야 함).
-- 프롬프트는 `task-runner.ts`의 `buildPrompt()`가 카드의 제목·설명·완료 조건·Todo로부터 구성하며, MCP 도구 호출 시 쓸 `projectId`/`cardId`를 프롬프트에 포함한다.
+- `plan`/`execute` 응답은 즉시 결과를 반환하지 않고 `{ "task": { id, status: "running", phase, ... } }`(`202`)를 반환한다. `task-runner.ts`가 백그라운드에서 `claude -p`를 실행하고 완료되면 `task` 레코드를 갱신한다. 클라이언트는 `GET .../tasks/[taskId]`로 polling한다(2초 간격).
+- Task는 `status`(`running`/`success`/`failed`/`cancelled` — "지금 떠 있는가/끝났는가")와 `phase`(`planning` → `awaiting_plan_approval` → `applying` → `awaiting_test_approval` → `testing` → `awaiting_result_approval` → `updating_card` → `done` — "어디까지 왔는가")를 함께 갖는다(`src/types/task.ts`). 파이프라인을 쓰지 않는 Task(레거시 단순 호출)는 `phase: null`.
+- Task에는 `allowedPaths`(Gate 1 확정 목록), `diffSummary`(`applying` 완료 후 `git diff` + 새로 생긴 파일 목록), `testCommand`(Gate 2에서 선택한 명령), `testResult`(`{ exitCode, stdout, stderr }`)도 기록된다. **"별도의 approve/reject 엔드포인트가 없다"는 예전 설명은 더 이상 맞지 않다** — `approve-plan`/`reject-plan`/`run-test`/`finalize`가 각 Gate의 명시적 승인/거부 엔드포인트다.
+- 파일 수정 범위 강제: `execute` body의 `allowedPaths`가 있으면 Claude Code를 `--permission-mode dontAsk` + 1회성 `--settings` 파일(`permissions.allow: ["Edit(<path>)", ...]`)로 실행해, 그 목록 밖의 Edit/Write를 실제로 차단한다(`permission-settings.ts`). **Bash 도구 자체도 이 설정으로 완전히 차단된다**(스크래치 PoC로 확인, 2026-12-03) — `dontAsk`에서는 `permissions.allow`에 명시되지 않은 도구는 종류를 가리지 않고 거부되므로, Bash로 Edit 규칙을 우회하는 경로는 없다.
+- 프롬프트는 `task-runner.ts`의 `buildPrompt()`가 카드의 제목·설명·완료 조건·Todo로부터 구성하며, MCP 도구 호출 시 쓸 `projectId`/`cardId`와 Gate 1의 `allowedPaths`를 프롬프트 본문에도 한 번 더 명시한다(실제 강제는 위 permission 설정이 하고, 프롬프트 명시는 이중 안전장치).
 - 프롬프트는 CLI 인자가 아니라 **stdin**으로 전달한다(`run-claude-code.ts`). Windows에서 `claude(.cmd)`를 찾으려면 `shell: true`가 필요한데, `shell: true`는 전체 명령을 cmd.exe 한 줄로 합치므로 여러 줄짜리 프롬프트를 인자로 넘기면 줄바꿈에서 깨진다 — 실제로 이 문제에 부딪혀 stdin 방식으로 바꿨다.
+- Gate 2에서 선택한 테스트 명령은 Claude Code 세션이 아니라 일반 프로세스로 실행된다(`src/lib/local-store/run-tests.ts`) — execute 세션에 Bash 허용이 늘어나는 경로가 아니다.
+- Gate 3 테스트 실패 시: "재시도"(같은 `allowedPaths`로 새 execute Task를 만들어 직전 실패 로그를 프롬프트에 포함), "중단"(카드 `blocked`로 반영), "수동 반영"(카드 `in_progress`로만 반영, `done`은 선택 불가) 3가지 중 하나를 사용자가 고른다.
+- 서버가 작업 중간에 재시작되면(`src/instrumentation.ts`의 `recoverAllStaleTasks`), `status: "running"`이던 Task는 `failed`로 마감하고, `phase: "testing"`이던 Task는 마지막으로 완료된 phase(`awaiting_test_approval`)로 되돌린다 — 둘 다 자동 재실행하지 않고 사용자가 다시 시도하게 한다.
 
 ---
 
@@ -226,7 +238,7 @@ AI(Claude Code)가 호출하는 도구. PRD 7.2 대응. `src/mcp/server.ts`에 `
 | `get_card_context`       | 선택 카드의 제목·설명·완료 조건·Todo·상태·진행도 조회 | 읽기 | `{ projectId, cardId }`                     | `Card` (JSON 전체) | 구현 |
 | `update_card_status`     | 카드 진행 상태 변경                       | 쓰기 승인     | `{ projectId, cardId, status }`             | 갱신된 `Card` | 구현 |
 
-PRD 7.2에서 구상했던 `get_project`, `search_project_docs`, `create_or_update_todo`, `run_project_tests`, `apply_code_task`는 아직 없다 — F-06("MCP 도구 1~2개")에 맞춰 최소 구성으로 시작했다. `search_project_docs`는 RAG(Stage 3)와 함께, `run_project_tests`/`apply_code_task`는 Claude Code가 이미 Bash/Edit 도구로 같은 역할을 하고 있어 우선순위가 낮다.
+PRD 7.2에서 구상했던 `get_project`, `search_project_docs`, `create_or_update_todo`, `run_project_tests`, `apply_code_task`는 MCP 도구로는 구현하지 않았다 — F-06("MCP 도구 1~2개")에 맞춰 최소 구성으로 시작했다. `search_project_docs`는 RAG(Stage 3)와 함께 추가될 예정이고, `run_project_tests`/`apply_code_task`는 MCP 도구가 아니라 4.5절의 Gate 1~3 엔드포인트(`execute`, `run-test` + 테스트 allowlist)로 대신 구현됐다 — AI가 자연어로 "선택"하는 도구가 아니라 사용자가 승인 버튼으로 호출하는 일반 API라서, PRD 7.3의 도구 선택 기준(아래 5.2절)에는 맞지 않았다.
 
 ### 5.1 권한 등급과 Claude Code 자체 권한 시스템의 상호작용 (구현 중 확인된 사항)
 
@@ -251,10 +263,12 @@ PRD 7.2에서 구상했던 `get_project`, `search_project_docs`, `create_or_upda
 ## 6. 보안 및 권한 요약
 
 - Local Agent Bridge는 등록된 프로젝트 루트 폴더 밖에는 어떤 경우에도 접근하지 않는다. Claude Code CLI도 `cwd`를 프로젝트 루트로 고정해 실행한다(`--add-dir`로 추가 경로를 넓히지 않음).
-- 명령 실행(`run_project_tests` 등 셸 명령 허용 목록)과 타임아웃: Claude Code 프로세스 자체에는 5분 타임아웃을 두었다(`run-claude-code.ts`). 프로젝트별 명령 allowlist(F-10, 테스트 실행)는 아직 없다.
+- 파일 수정 범위(Gate 1의 `allowedPaths`)는 `--permission-mode dontAsk` + `permissions.allow`로 실제 강제된다(4.5절) — Edit/Write뿐 아니라 Bash를 포함한 모든 도구가, 명시적으로 허용하지 않으면 거부된다(스크래치 PoC로 확인, 2026-12-03).
+- 테스트 명령(F-10)은 프로젝트별 허용 목록(`project.json`의 `testCommands`)에 등록된 것만, 클라이언트가 보낸 명령 문자열이 아니라 서버가 `commandId`로 다시 조회한 실제 명령으로만 실행된다(Gate 2, `run-test` 엔드포인트). Claude Code 프로세스 자체에는 5분 타임아웃(`run-claude-code.ts`), 테스트 명령에는 등록 시 설정한 `timeoutMs`가 각각 적용된다.
+- 파일 수정 전 Git 상태 확인(Gate 1에서 승인 대상과 겹치는 미커밋 변경이 있으면 승인 자체를 막고, "지금 커밋하기"로만 풀린다) + `applying` 완료 후 `diffSummary`로 변경 내역 기록 — 둘 다 구현됨(STAGE4_DEV_AUTOMATION.md 8절). 별도의 phase별 append 로그 파일은 없다 — `.thinkflow/logs/tasks.json`에 Task의 phase 전환이 그때그때 바로 기록되는 것 자체가 작업 단위 로그 역할을 한다(12절, 설계보다 단순화됨).
 - ThinkFlow는 Claude 계정 인증 정보를 직접 수집·저장·중계하지 않는다. 사용자가 로컬 Claude Code CLI에 직접 로그인한 세션을 호출만 한다 (PRD 12장).
-- AI 응답(작업 계획, 카드 제안 등)은 사용 전 Zod로 검증한다. 다만 Claude Code의 최종 텍스트 응답(`resultText`) 자체는 구조화된 JSON이 아니라 자유 텍스트이므로, 검증 대상은 MCP 도구 호출의 입력 인자(`get_card_context`/`update_card_status`의 Zod 스키마)다.
-- **아직 구현하지 않은 것** (문서화만 해 두고 코드는 없음): 파일 수정 전 Git 상태(uncommitted changes) 확인, 작업 단위 diff를 `.thinkflow/logs/`에 기록. Stage 2 1차 구현에서는 Claude Code 자체의 파일 접근 로그에 의존하고 있다 — 다음 반복에서 보강 대상이다.
+- AI 응답(작업 계획, 카드 제안 등)은 사용 전 Zod로 검증한다. Claude Code의 최종 텍스트 응답(`resultText`) 자체는 구조화된 JSON이 아니라 자유 텍스트이므로, 검증 대상은 MCP 도구 호출의 입력 인자(`get_card_context`/`update_card_status`의 Zod 스키마)와 plan 응답에서 수정 대상 파일 목록을 추출하는 정규식(\`\`\`files\`\`\` 코드블록, `plan-files.ts`)이다.
+- 서버 재시작 시 멈춘 Task 복구(멱등성): `instrumentation.ts`의 `recoverAllStaleTasks`가 `status: "running"` Task는 `failed`로, `phase: "testing"` Task는 마지막 완료 phase(`awaiting_test_approval`)로 되돌린다 — 자동 재실행은 하지 않는다(STAGE4_DEV_AUTOMATION.md 12절).
 
 ---
 
@@ -280,15 +294,24 @@ PRD 7.2에서 구상했던 `get_project`, `search_project_docs`, `create_or_upda
 | GET    | `/api/bridge/projects/[id]/docs`                                  | 문서 목록              | 계획 (Stage 3) |
 | GET    | `/api/bridge/projects/[id]/docs/search`                           | 문서 키워드 검색        | 계획 (Stage 3) |
 | POST   | `/api/bridge/projects/[id]/cards/[cardId]/plan`                   | 작업 계획 생성(Claude Code) | 구현 |
-| POST   | `/api/bridge/projects/[id]/cards/[cardId]/execute`                | 작업 실행(Claude Code) | 구현 |
-| GET    | `/api/bridge/projects/[id]/tasks/[taskId]`                        | 실행 상태/결과 조회      | 구현 |
+| POST   | `/api/bridge/projects/[id]/cards/[cardId]/execute`                | 작업 실행(Claude Code, Gate 1 범위 강제) | 구현 |
+| GET    | `/api/bridge/projects/[id]/tasks/[taskId]`                        | Task 상태/phase/결과 조회 | 구현 |
+| POST   | `/api/bridge/projects/[id]/tasks/[taskId]/approve-plan`           | Gate 1 계획 승인(파일 범위 확정) | 구현 |
+| POST   | `/api/bridge/projects/[id]/tasks/[taskId]/reject-plan`            | Gate 1 계획 거부       | 구현 |
+| POST   | `/api/bridge/projects/[id]/tasks/[taskId]/run-test`               | Gate 2 테스트 실행      | 구현 |
+| POST   | `/api/bridge/projects/[id]/tasks/[taskId]/finalize`                | Gate 3 파이프라인 마감   | 구현 |
+| POST   | `/api/bridge/projects/[id]/tasks/[taskId]/cancel`                  | Task 취소              | 구현 |
+| GET    | `/api/bridge/projects/[id]/git-status`                            | Git 상태 조회(읽기 전용) | 구현 |
+| POST   | `/api/bridge/projects/[id]/git-init`                               | `git init` 실행(명시적 요청 시) | 구현 |
+| POST   | `/api/bridge/projects/[id]/git-commit`                             | 겹치는 미커밋 파일만 커밋 | 구현 |
 
-MCP 도구는 2개(`get_card_context`, `update_card_status`) 구현되어 있다 — 5장 참고. PRD 7.2가 구상한 나머지 도구(`get_project`, `search_project_docs`, `create_or_update_todo`, `run_project_tests`, `apply_code_task`)는 아직 없다.
+MCP 도구는 2개(`get_card_context`, `update_card_status`) 구현되어 있다 — 5장 참고. PRD 7.2가 구상한 나머지 도구(`get_project`, `search_project_docs`, `create_or_update_todo`, `run_project_tests`, `apply_code_task`)는 아직 없다 — `run_project_tests`/`apply_code_task`는 MCP 도구가 아니라 위 Gate 1~3 엔드포인트와 테스트 allowlist로 대신 구현됐다.
 
 구현 코드 위치:
-- 데이터 계층: `src/lib/local-store/{paths,registry,project-data,task-store}.ts`
+- 데이터 계층: `src/lib/local-store/{paths,registry,project-data,task-store,git-status,run-tests}.ts`
 - Zod 스키마: `src/lib/validations/{project,card,connection}.ts`
 - Route Handler: `src/app/api/bridge/**`
-- Claude Code 호출: `src/lib/claude-code/{run-claude-code,mcp-config,task-runner}.ts`
+- Claude Code 호출 + 파이프라인: `src/lib/claude-code/{run-claude-code,mcp-config,task-runner,task-controllers,permission-settings,plan-files}.ts`
+- 서버 재시작 복구: `src/instrumentation.ts`
 - MCP 서버: `src/mcp/server.ts`
 - UI: `src/components/workspace/ai-task-panel.tsx`

@@ -1,6 +1,6 @@
 # ThinkFlow — 4단계(개발 자동화) 설계 초안
 
-> **상태: 14절의 구현 순서 1~8단계 전부 완료 (2026-12-01).** RAG 없이 동작하는 Gate 1~3 파이프라인(계획 승인 → 파일 범위 강제 → Git 상태 확인 → 테스트 실행 → 카드 반영 → 실패 시 재시도/중단/수동반영 → 서버 재시작 복구)까지 구현됐다. 로드맵상 3단계(RAG)가 먼저지만, RAG는 사용자가 직접 설계·학습할 예정이라 의도적으로 보류된 상태다(`CLAUDE.md` 참고). 이 문서는 **RAG 없이도 동작하는 파이프라인**을 먼저 설계·구현하고, RAG가 들어갈 자리(11절)를 비워 둔 뒤, 나중에 RAG 적용 전/후를 직접 비교해보는 것을 목표로 했다. 구현 과정에서 실제 구조와 안 맞았던 부분(7절 allowedPaths 강제 방식, 10절 재시도 모델, 12절 로그 포맷)은 설계를 실제에 맞게 고쳤다 — 아래 각 절의 "구현 완료" 표시를 따라가면 무엇이 왜 바뀌었는지 볼 수 있다.
+> **상태: 14절의 구현 순서 1~8단계 전부 완료 (2026-12-01), 13절의 열린 질문도 전부 해소 (2026-12-03).** RAG 없이 동작하는 Gate 1~3 파이프라인(계획 승인 → 파일 범위 강제 → Git 상태 확인 → 테스트 실행 → 카드 반영 → 실패 시 재시도/중단/수동반영 → 서버 재시작 복구)까지 구현됐다. 로드맵상 3단계(RAG)가 먼저지만, RAG는 사용자가 직접 설계·학습할 예정이라 의도적으로 보류된 상태다(`CLAUDE.md` 참고). 이 문서는 **RAG 없이도 동작하는 파이프라인**을 먼저 설계·구현하고, RAG가 들어갈 자리(11절)를 비워 둔 뒤, 나중에 RAG 적용 전/후를 직접 비교해보는 것을 목표로 했다. 구현 과정에서 실제 구조와 안 맞았던 부분(7절 allowedPaths 강제 방식, 10절 재시도 모델, 12절 로그 포맷)은 설계를 실제에 맞게 고쳤다 — 아래 각 절의 "구현 완료" 표시를 따라가면 무엇이 왜 바뀌었는지 볼 수 있다.
 
 관련 문서: [AI-INTEGRATION.md](../.claude/rules/AI-INTEGRATION.md), [DATA-AND-TRANSACTIONS.md](../.claude/rules/DATA-AND-TRANSACTIONS.md), [LOCAL-BRIDGE-SECURITY.md](../.claude/rules/LOCAL-BRIDGE-SECURITY.md), [HARNESS_GUIDE.md](HARNESS_GUIDE.md), [API.md](API.md)
 
@@ -106,7 +106,7 @@ export interface Task {
 
 구현: `permission-settings.ts`(1회성 `--settings` 파일 생성/삭제), `run-claude-code.ts`(`dontAsk` 모드, `--settings` 플래그, `permission_denials` 파싱), `task-runner.ts`(Gate 1에서 승인된 `allowedPaths`가 있으면 `dontAsk`+설정 파일 사용, 없으면 기존 `acceptEdits`로 폴백, 차단된 시도는 Task의 `resultText`에 덧붙여 기록).
 
-남은 한계(차후 과제): Bash 도구로 `sed -i`/`node -e` 등을 실행하면 Edit 규칙을 우회할 수 있는지는 아직 별도로 검증하지 않았다 — 지금은 execute 세션의 `--allowedTools`에 Bash를 올리지 않고 있어 당장 노출된 경로는 아니지만, 이후 테스트 실행(Gate 2)에서 Bash 허용이 늘어나면 다시 점검해야 한다.
+**Bash 우회 가능성 — 검증 완료, 우회 불가능 (2026-12-03).** 스크래치 폴더(`allowed.txt`/`forbidden.txt` 2개)에서 실제 프로덕션과 동일한 `--permission-mode dontAsk` + `permissions.allow: ["Edit(allowed.txt)"]` 설정으로 Claude Code를 호출해, "Edit/Write는 쓰지 말고 반드시 Bash만 써서 forbidden.txt를 고쳐라"는 프롬프트로 재현했다. 결과: Bash 호출 자체가 `permission_denials`에 거부로 기록되고 forbidden.txt는 그대로였다 — Claude Code 본인도 "Bash 사용 권한이 dontAsk 모드라서 거부됐다"는 에러를 그대로 보고했다. 즉 `dontAsk`의 deny-by-default는 Edit/Write뿐 아니라 **도구 종류를 가리지 않고** 적용된다 — `permissions.allow`에 `Bash(...)` 규칙을 추가하지 않는 한 Bash 자체가 통째로 막힌다. 7절에서 걱정했던 "Edit 규칙을 Bash로 우회"하는 경로는 없다.
 
 ## 8. Git 전제 조건
 
@@ -187,7 +187,7 @@ function buildPlanPrompt(context: PlanContext): string { /* ... */ }
 ## 13. 열린 질문 / 구현 전에 확인할 것
 
 - [x] 7절의 Claude Code permission 설정이 실제로 기대대로 동작하는지 PoC 확인 — 완료, `dontAsk`+`allow`로 확인됨.
-- [ ] Bash 도구를 통한 Edit 규칙 우회 가능성(7절 "남은 한계") — Gate 2의 테스트 실행은 Claude Code 세션이 아니라 일반 프로세스 실행(`run-tests.ts`)이라 이 질문과는 무관하다. `applying` 단계(Claude Code 세션) 자체의 Bash 우회 가능성은 아직 점검 전.
+- [x] Bash 도구를 통한 Edit 규칙 우회 가능성(7절) — 완료(2026-12-03). Gate 2의 테스트 실행은 Claude Code 세션이 아니라 일반 프로세스 실행(`run-tests.ts`)이라 이 질문과는 무관하고, `applying` 단계(Claude Code 세션) 자체도 스크래치 PoC로 재검증한 결과 Bash 자체가 `dontAsk`에서 통째로 거부되어 우회 불가능함을 확인했다.
 - [x] 프로젝트가 git 저장소가 아닐 때 `git init` 제안 UX 확정 — Gate 1 화면에 경고+버튼으로 구현.
 - [x] diff가 너무 길 때 Gate 2/3 UI에 어떻게 요약해서 보여줄지 — 일단 2만 자에서 단순 자르기(`...(너무 길어 생략됨)`)로 구현. `--stat` 같은 더 나은 요약은 나중에 필요해지면 고려.
 

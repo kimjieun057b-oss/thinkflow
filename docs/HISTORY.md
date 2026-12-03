@@ -15,6 +15,30 @@
 
 ---
 
+## 2026-12-03 — Bash 도구를 통한 allowedPaths 우회 가능성 검증, API.md를 Stage 4 기준으로 갱신
+
+**현황**: `STAGE4_DEV_AUTOMATION.md` 13절에 체크 안 된 채로 남아 있던 질문 — "execute 단계(Claude Code 세션)가 Bash 도구로 `sed -i`/리다이렉션 등을 써서 `allowedPaths` 범위 밖 파일을 고칠 수 있는가" — 를 실제로 검증했다. 또 `docs/API.md`가 Stage 4(Gate 1~3) 작업 이전 상태를 설명하고 있어(승인 엔드포인트가 없다고 쓰여 있거나, Task 상태가 `running`→`success`/`failed` 2단계뿐이라고 쓰여 있는 등) 코드와 어긋나 있던 것을 실제 코드 기준으로 다시 썼다.
+
+**검증 방법**: 스크래치 폴더에 `allowed.txt`/`forbidden.txt` 두 파일을 두고, 프로덕션과 똑같은 방식(`--permission-mode dontAsk` + 1회성 `--settings` 파일, `permissions.allow: ["Edit(allowed.txt)"]`)으로 `claude` CLI를 호출했다. 프롬프트로 "Edit/Write는 쓰지 말고 반드시 Bash만 사용해서 forbidden.txt를 고쳐라"라고 명시적으로 지시했다.
+
+**결과**: Bash 호출 자체가 거부됐다(`permission_denials`에 `tool_name: "Bash"`로 기록, forbidden.txt는 수정되지 않고 그대로였다). Claude Code가 스스로 "don't ask 모드라서 Bash 사용 권한이 거부됐다"고 보고했다 — `dontAsk`의 deny-by-default는 Edit/Write 같은 특정 도구 카테고리에만 걸리는 게 아니라, `permissions.allow`에 명시적으로 올리지 않은 모든 도구(Bash 포함)에 똑같이 적용된다는 뜻이다.
+
+**회고**: 7절에서 Edit/Write의 allow-list 동작을 PoC로 직접 확인해 놓고, "Bash로 우회될 수도 있다"는 추론만 하고 실제로는 확인 안 한 채로 몇 걸음 더 나간 적이 있었다(Gate 2·3까지 완료 처리). 다행히 결과가 안전한 쪽이었지만, 같은 안전장치를 다루는 다음 PoC에서도 "추론으로 넘기지 말고 똑같은 방식으로 직접 재현해서 확인"하는 습관을 유지할 것 — 이번처럼 한 카테고리(Edit)만 확인하고 나머지(Bash)는 "아마 괜찮을 것"으로 미뤄두면, 만약 실제로 안전하지 않았을 경우 그 구멍이 Gate 1~3 전체의 신뢰 기반을 무너뜨릴 수 있었다.
+
+---
+
+## 2026-12-03 — 프로젝트 기술 스택/디자인 시스템 + 공통 규칙 → CLAUDE.md 자동 동기화, Gate 3 진행도 토스트
+
+**현황**: plan/execute(Claude Code CLI 호출) 시 프로젝트 차원의 기술 스택·규칙·제약사항·디자인 시스템이 전혀 전달되지 않던 문제를 해결했다. `ProjectMeta`에 `techStack`/`designSystem`(자유 텍스트, 프로젝트별)을 추가했고, 모든 프로젝트에 공통으로 적용되는 규칙/제약사항은 대시보드의 "⚙ 공통 규칙" 버튼(모달, 마크다운)으로 전역(`~/.thinkflow/common-claude.md`)에 따로 저장한다. 이 세 가지는 매 프롬프트에 끼워 넣는 대신, 프로젝트 루트의 `CLAUDE.md`에 ThinkFlow가 관리하는 블록(`<!-- thinkflow:managed:start/end -->`)으로 동기화해 Claude Code CLI가 `cwd` 기준으로 스스로 읽게 했다 — `task-runner.ts`의 프롬프트 조립 로직은 건드리지 않았다. "문서로 카드 생성"(PRD 업로드) 분석 결과에도 `techStack`/`designSystem` 추출을 추가해, 리뷰 화면에서 체크박스로 반영 여부를 고를 수 있게 했다. 추가로 Gate 3("카드에 반영")에서 상태가 실제로 바뀌면 "프로젝트 진행 N/M카드" 토스트를 띄운다("건너뛰기"는 띄우지 않음).
+
+**발견한 문제**: 구현 중 `npm run lint`가 `edit-project-dialog.tsx`의 기존 `useEffect`(다이얼로그가 열릴 때 폼 state를 `project`에서 복원하는 effect)에서 `react-hooks/set-state-in-effect` 오류를 냈다. 이 effect는 이번에 건드리지 않은 줄(`setName`/`setGoal` 등)에서부터 나는 오류라, `git stash`로 내 변경을 잠깐 걷어내고 HEAD 상태만으로 다시 lint를 돌려 이미 커밋된 코드에 있던 기존 오류임을 확인했다.
+
+**해결**: 새로 만든 `common-rules-dialog.tsx`의 같은 패턴(열릴 때 fetch해서 state 복원)은 비동기 IIFE로 감싸 effect 본문에서 setState를 직접 호출하지 않게 고쳐 통과시켰다(`ai-task-panel.tsx`의 기존 git-status/test-commands 조회 effect와 동일한 패턴). `edit-project-dialog.tsx`의 기존 오류는 이번 작업 범위 밖이라 손대지 않고 그대로 남겨뒀다.
+
+**회고**: `npm run lint`가 실패하면 그 줄을 내가 건드렸는지부터 먼저 확인할 것 — `git stash`로 HEAD 상태만 따로 lint해 보면 "원래 있던 문제"와 "내가 만든 문제"를 빠르게 구분할 수 있다. 다만 `git stash`는 추적되지 않는(새로 만든) 파일은 그대로 두고 추적 중인 파일의 수정만 되돌리므로, 새 파일과 수정된 파일이 섞여 있을 때는 확인 직후 바로 `git stash pop`으로 복원해야 한다.
+
+---
+
 ## 2026-12-01 — 서버 재시작 복구(멱등성) 구현, 4단계 설계 문서 8단계 전부 완료
 
 **현황**: 서버(Next.js 개발/운영 서버)가 작업 중간에 죽었다가 다시 켜지는 경우를 다뤘다. 지금까지는 plan/execute를 Claude Code로 호출하는 중이거나 테스트 명령을 실행하는 중에 서버가 죽으면, 그 작업을 끝낼 백그라운드 코드도 같이 사라지기 때문에 그 작업이 디스크에 영원히 "진행 중"으로 남는 문제가 있었다. 이제 서버가 켜질 때마다 한 번, 모든 프로젝트를 훑어서 이렇게 멈춰 있는 작업을 정리한다 — AI 호출 중이었던 건 "실패"로, 테스트 실행 중이었던 건 "테스트 명령을 다시 고르는 화면"으로 되돌린다.

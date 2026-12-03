@@ -69,7 +69,7 @@ Harness Engineering은 로드맵 4단계("개발 자동화")에서 본격적으�
 | 전용 서브에이전트/스킬              | 없음                                                                      |
 | 커스텀 슬래시 커맨드                | 없음                                                                      |
 | 테스트 러너                         | 없음 (0단계 기술 검증 PoC부터 vitest 도입 예정)                           |
-| 로컬 브리지(Node.js)                | 없음 (1~2단계에서 신규 구축)                                              |
+| 로컬 브리지(Node.js)                | 존재 — 별도 프로세스가 아니라 Next.js Route Handler(`src/app/api/bridge/**`, Node.js 런타임)가 그 역할을 한다. 당초 "별도 Node 프로세스"를 가정했던 설계보다 단순화됨 |
 
 ### B.2 구축 순서
 
@@ -117,7 +117,7 @@ Harness Engineering은 로드맵 4단계("개발 자동화")에서 본격적으�
 - `ai-integration-reviewer` — `AI-INTEGRATION.md` 기준, Claude Code 호출/RAG/Tool Calling 연동부 리뷰 (컨텍스트 최소 선택, Zod 검증)
 - `task-flow-reviewer` — `DATA-AND-TRANSACTIONS.md` 기준, Task 실행 흐름·멱등성·카드 상태 전이 리뷰
 
-0단계(기술 검증)·1단계(설계 MVP)에서는 아직 코드 규모가 작으므로, 2단계(AI 연결) 착수 시점에 `local-bridge-reviewer`를 최우선으로 제작한다.
+0단계(기술 검증)·1단계(설계 MVP) 때는 아직 코드 규모가 작아 미뤄뒀지만, 2단계(AI 연결)와 4단계(개발 자동화) Gate 1~3까지 이미 구현된 지금(2026-12-03)은 그 조건을 지난 상태다 — `local-bridge-reviewer`·`task-flow-reviewer`를 바로 제작해야 한다.
 
 #### Phase 7 — 반복 작업 템플릿화 (커스텀 커맨드)
 

@@ -17,12 +17,14 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { FolderBrowserDialog } from "@/components/shared/folder-browser-dialog";
 
 export default function NewProjectPage() {
   const router = useRouter();
   const [name, setName] = useState("");
   const [goal, setGoal] = useState("");
   const [rootPath, setRootPath] = useState("");
+  const [browserOpen, setBrowserOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -85,12 +87,22 @@ export default function NewProjectPage() {
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="rootPath">로컬 경로 (선택)</Label>
-              <Input
-                id="rootPath"
-                value={rootPath}
-                onChange={(e) => setRootPath(e.target.value)}
-                placeholder="비워두면 홈 폴더 아래 ThinkFlowProjects에 생성됩니다"
-              />
+              <div className="flex gap-1.5">
+                <Input
+                  id="rootPath"
+                  value={rootPath}
+                  onChange={(e) => setRootPath(e.target.value)}
+                  placeholder="비워두면 홈 폴더 아래 ThinkFlowProjects에 생성됩니다"
+                  className="flex-1"
+                />
+                <Button type="button" variant="outline" onClick={() => setBrowserOpen(true)}>
+                  찾아보기
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                이미 코드가 있는 폴더를 연결하려면 그 폴더의 절대 경로를 입력하세요. 비워두면
+                새 프로젝트 폴더가 자동으로 만들어집니다.
+              </p>
             </div>
             {error && <p className="text-sm text-destructive">{error}</p>}
           </CardContent>
@@ -104,6 +116,12 @@ export default function NewProjectPage() {
           </CardFooter>
         </form>
       </Card>
+      <FolderBrowserDialog
+        open={browserOpen}
+        onOpenChange={setBrowserOpen}
+        initialPath={rootPath}
+        onSelect={setRootPath}
+      />
     </div>
   );
 }

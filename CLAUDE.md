@@ -2,7 +2,7 @@
 
 이 문서는 `../PRD.md`(2026.11.23 개정안)의 요구사항을 기반으로, 이 코드베이스에서 작업할 때 지켜야 할 규칙을 정리한 것이다. 상세 규칙은 [.claude/rules/](.claude/rules/) 디렉터리를 참고한다.
 
-> **진행 상태**: 이전 방향(Supabase + Cloudflare Workers AI 기반 "AI 시스템 설계 코파일럿") 코드는 전부 제거하고, 이 CLAUDE.md가 설명하는 로컬 우선 방향으로 `src/`를 다시 구축했다. 로드맵 1단계(설계 MVP)와 2단계(AI 연결) 1차 구현까지 되어 있다 — 프로젝트 생성/목록, 다이어그램 캔버스, 기능 카드 CRUD, Todo, 카드 간 연결이 로컬 JSON 파일에 저장되고, 카드 상세 패널에서 Claude Code CLI를 호출해 작업 계획(plan)과 승인된 코드 실행(execute)을 요청할 수 있으며 MCP 도구 2개(`get_card_context`, `update_card_status`)가 연결되어 있다. 3단계(RAG)는 아직 없다(의도적으로 보류 — 사용자가 직접 설계할 예정). 이전 방향의 문서는 `.claude/rules/legacy/`(로컬 전용, git 미추적)와 `../legacy/`(PRD.legacy.md, API.legacy.md, HARNESS_GUIDE.legacy.md, CLAUDE.legacy.md)에 참고용으로 보관되어 있다.
+> **진행 상태** (2026-12-03 갱신): 이전 방향(Supabase + Cloudflare Workers AI 기반 "AI 시스템 설계 코파일럿") 코드는 전부 제거하고, 이 CLAUDE.md가 설명하는 로컬 우선 방향으로 `src/`를 다시 구축했다. 로드맵 1단계(설계 MVP)·2단계(AI 연결)를 지나 **4단계(개발 자동화)의 Gate 1~3 파이프라인까지 구현 완료**된 상태다 — 계획 승인(Gate 1, 파일 범위 추출·확정) → `dontAsk`+`permissions.allow`로 승인된 경로만 실제 수정되게 강제 → Git 상태 확인(겹치는 미커밋 파일이 있으면 승인 차단 + 원클릭 커밋) → diff 확인·테스트 명령 실행(Gate 2) → 카드 반영(Gate 3, 실패 시 재시도/중단/수동반영 3분기) → 서버 재시작 시 멈춘 작업 복구까지 전부 동작한다. 자세한 구현 현황과 각 절의 "구현 완료" 표시는 [docs/STAGE4_DEV_AUTOMATION.md](docs/STAGE4_DEV_AUTOMATION.md) 참고. 프로젝트 생성/목록, 다이어그램 캔버스, 기능 카드 CRUD, Todo, 카드 간 연결은 로컬 JSON 파일에 저장되고, MCP 도구 2개(`get_card_context`, `update_card_status`)가 연결되어 있다. 3단계(RAG)는 아직 없다(의도적으로 보류 — 사용자가 직접 설계할 예정). 5단계(디자인 자동화)·6단계(안정화)는 미착수. `docs/API.md`도 Gate 1~3 엔드포인트·Task `phase` 모델 기준으로 갱신해 두었다(2026-12-03). 이전 방향의 문서는 `.claude/rules/legacy/`(로컬 전용, git 미추적)와 `../legacy/`(PRD.legacy.md, API.legacy.md, HARNESS_GUIDE.legacy.md, CLAUDE.legacy.md)에 참고용으로 보관되어 있다.
 
 ## 제품 한 줄 정의
 

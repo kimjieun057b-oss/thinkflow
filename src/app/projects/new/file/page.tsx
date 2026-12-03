@@ -19,6 +19,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { importProjectFileSchema, type ProjectExportFile } from "@/lib/validations/project";
+import { FolderBrowserDialog } from "@/components/shared/folder-browser-dialog";
 
 type Step = "upload" | "review";
 
@@ -32,6 +33,7 @@ export default function NewProjectFromFilePage() {
   const [name, setName] = useState("");
   const [goal, setGoal] = useState("");
   const [rootPath, setRootPath] = useState("");
+  const [browserOpen, setBrowserOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -179,16 +181,22 @@ export default function NewProjectFromFilePage() {
               </div>
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="rootPath">로컬 경로 (선택)</Label>
-                <Input
-                  id="rootPath"
-                  value={rootPath}
-                  onChange={(e) => setRootPath(e.target.value)}
-                  placeholder="이 카드들이 실제로 가리키는 코드 폴더 경로. 비워두면 홈 폴더 아래 ThinkFlowProjects에 새로 생성됩니다"
-                />
+                <div className="flex gap-1.5">
+                  <Input
+                    id="rootPath"
+                    value={rootPath}
+                    onChange={(e) => setRootPath(e.target.value)}
+                    placeholder="이 카드들이 실제로 가리키는 코드 폴더 경로. 비워두면 홈 폴더 아래 ThinkFlowProjects에 새로 생성됩니다"
+                    className="flex-1"
+                  />
+                  <Button type="button" variant="outline" onClick={() => setBrowserOpen(true)}>
+                    찾아보기
+                  </Button>
+                </div>
                 <p className="text-xs text-muted-foreground">
-                  파일에는 카드/연결 정보만 들어있고 코드는 포함되지 않습니다. 이미 로컬에 있는
-                  프로젝트 폴더의 카드를 다시 불러오는 경우, 그 폴더 경로를 적어야 같은 코드를
-                  가리키게 됩니다.
+                  이 파일에는 카드·연결 정보만 들어있고 코드는 포함되지 않습니다. 이미 로컬에
+                  있는 프로젝트 폴더를 다시 불러오는 경우, 그 폴더의 절대 경로를 입력해야 같은
+                  코드를 가리키게 됩니다. 비워두면 새 프로젝트 폴더가 자동으로 만들어집니다.
                 </p>
               </div>
               {error && <p className="text-sm text-destructive">{error}</p>}
@@ -212,6 +220,12 @@ export default function NewProjectFromFilePage() {
           </CardFooter>
         )}
       </Card>
+      <FolderBrowserDialog
+        open={browserOpen}
+        onOpenChange={setBrowserOpen}
+        initialPath={rootPath}
+        onSelect={setRootPath}
+      />
     </div>
   );
 }
