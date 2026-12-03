@@ -1,3 +1,19 @@
+<!-- thinkflow:managed:start -->
+# ThinkFlow 프로젝트 설정 (자동 생성 — 이 블록 안은 ThinkFlow가 관리합니다)
+
+## 공통 규칙 · 제약사항
+
+(설정 없음)
+
+## 기술 스택
+
+(설정 없음)
+
+## 디자인 시스템
+
+(설정 없음)
+<!-- thinkflow:managed:end -->
+
 # ThinkFlow — 개발 가이드
 
 이 문서는 `../PRD.md`(2026.11.23 개정안)의 요구사항을 기반으로, 이 코드베이스에서 작업할 때 지켜야 할 규칙을 정리한 것이다. 상세 규칙은 [.claude/rules/](.claude/rules/) 디렉터리를 참고한다.

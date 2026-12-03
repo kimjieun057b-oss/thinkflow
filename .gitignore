@@ -45,3 +45,10 @@ next-env.d.ts
 
 # local-only (구버전 참고용, public GitHub 저장소에 올리지 않음)
 /.claude/rules/legacy
+
+# ThinkFlow 자체를 ThinkFlow로 추적하는 프로젝트의 로컬 경로가 이 저장소를 가리키면서
+# 루트에 생기는 앱 데이터 — 소스코드가 아니라 로컬 상태라 커밋하지 않는다.
+/cards.json
+/connections.json
+/project.json
+/.thinkflow/

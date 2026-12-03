@@ -45,3 +45,15 @@ export interface Task {
   /** testing 단계 실행 결과. */
   testResult: TaskTestResult | null;
 }
+
+/**
+ * 이 Task가 아직 "끝나지 않았는지" 판단한다 — status가 running이면 CLI 호출이 도는 중이고,
+ * success인데 phase가 아직 null(파이프라인 미도달)도 "done"도 아니면 사용자의 다음 Gate 승인을
+ * 기다리는 중이다. failed/cancelled, 또는 phase가 null/"done"인 success는 더 진행되지 않는
+ * 종료 상태로 본다. 카드 패널의 복원(mount 시 재조회)과 중복 실행 방지 가드가 함께 쓴다.
+ */
+export function isTaskActive(task: Pick<Task, "status" | "phase">): boolean {
+  if (task.status === "running") return true;
+  if (task.status !== "success") return false;
+  return task.phase !== null && task.phase !== "done";
+}

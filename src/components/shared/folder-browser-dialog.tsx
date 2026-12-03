@@ -107,7 +107,7 @@ export function FolderBrowserDialog({
             >
               <ArrowUpIcon />
             </Button>
-            <p className="flex-1 truncate rounded-md border border-border bg-muted/40 px-2 py-1.5 text-xs text-foreground">
+            <p className="flex-1 break-all rounded-md border border-border bg-muted/40 px-2 py-1.5 text-xs text-foreground">
               {listing?.path ?? "불러오는 중..."}
             </p>
           </div>
@@ -145,7 +145,7 @@ export function FolderBrowserDialog({
                     className="flex items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/50"
                   >
                     <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
-                    <span className="truncate">{dir.name}</span>
+                    <span className="break-all">{dir.name}</span>
                   </button>
                 ))}
               </div>

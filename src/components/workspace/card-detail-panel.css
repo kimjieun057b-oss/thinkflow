@@ -110,7 +110,7 @@
 }
 .tf-cdTextarea {
   resize: vertical;
-  min-height: 60px;
+  min-height: 130px;
   line-height: 1.55;
 }
 
@@ -135,9 +135,8 @@
   background: var(--tf-lav-soft);
   color: var(--tf-lav-ink);
   border: 1px solid #e1dbf6;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .tf-cdAddRow {
@@ -208,9 +207,8 @@
 .tf-cdTodoText {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 .tf-cdTodoDone {
   color: var(--tf-muted);
@@ -303,4 +301,51 @@
 }
 .tf-cdAiDiffError {
   color: #9a3a44;
+}
+
+.tf-cdLogList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tf-cdLogRow {
+  border: 1px solid var(--tf-line);
+  border-radius: 7px;
+  overflow: hidden;
+}
+.tf-cdLogRowHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 7px 8px;
+  cursor: pointer;
+  color: #a6a6ba;
+  font-size: 10px;
+}
+.tf-cdLogRowHead:hover {
+  background: #f9f9fc;
+}
+.tf-cdLogKind {
+  font-weight: 800;
+  color: var(--tf-ink);
+}
+.tf-cdLogPhase {
+  color: var(--tf-muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.tf-cdLogTime {
+  margin-left: auto;
+  flex-shrink: 0;
+  color: #a6a6ba;
+}
+.tf-cdLogDetail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 9px 9px;
+  font-size: 10px;
 }

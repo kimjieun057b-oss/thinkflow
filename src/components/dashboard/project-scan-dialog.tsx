@@ -118,9 +118,9 @@ export function ProjectScanDialog({
                   key={candidate.rootPath}
                   className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2"
                 >
-                  <div className="flex flex-col overflow-hidden">
-                    <span className="truncate text-sm font-medium">{candidate.meta.name}</span>
-                    <span className="truncate text-xs text-muted-foreground">{candidate.rootPath}</span>
+                  <div className="flex flex-col break-all">
+                    <span className="text-sm font-medium">{candidate.meta.name}</span>
+                    <span className="text-xs text-muted-foreground">{candidate.rootPath}</span>
                   </div>
                   <Button
                     size="sm"

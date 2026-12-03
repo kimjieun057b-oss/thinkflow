@@ -500,7 +500,7 @@ export function ImportDocDialog({
                       key={`${fileKey(file)}-${index}`}
                       className="flex items-center justify-between gap-2 px-3 py-2 text-sm"
                     >
-                      <span className="truncate text-foreground">{file.name}</span>
+                      <span className="break-all text-foreground">{file.name}</span>
                       <button
                         type="button"
                         onClick={() => handleRemoveFile(index)}

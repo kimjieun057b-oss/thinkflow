@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import type { GitStatusResult } from "@/lib/local-store/git-status";
 import { CARD_STATUSES, CARD_STATUS_LABEL } from "@/constants/card";
 import type { CardStatus, ProjectMeta, TestCommand } from "@/types/project";
+import { isTaskActive } from "@/types/task";
 import type { Task } from "@/types/task";
 
 async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
@@ -170,6 +171,56 @@ export function AiTaskPanel({
     [projectId],
   );
 
+  // 카드 패널이 (다른 카드를 봤다가 돌아오는 등으로) 새로 mount될 때, 이 카드에 이미 기록된
+  // 작업이 있으면 복원한다 — 그래야 백그라운드에서 계속 돌고 있는 작업을 "진행 중"으로 보여줄
+  // 수 있고, 끝난 작업의 마지막 결과(성공/실패)도 빈 화면이 아니라 그대로 보여줄 수 있다.
+  const restoredRef = useRef(false);
+  useEffect(() => {
+    if (restoredRef.current) return;
+    restoredRef.current = true;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { tasks } = await requestJson<{ tasks: Task[] }>(
+          `/api/bridge/projects/${projectId}/cards/${cardId}/tasks`,
+        );
+        if (cancelled || tasks.length === 0) return;
+
+        const lastOfKind = (kind: Task["kind"]) =>
+          [...tasks].reverse().find((t) => t.kind === kind) ?? null;
+
+        const lastPlan = lastOfKind("plan");
+        const lastExecute = lastOfKind("execute");
+
+        if (lastPlan) {
+          setPlanTask(lastPlan);
+          if (lastPlan.status === "running") {
+            pollTask(lastPlan.id, setPlanTask);
+          }
+        }
+
+        // execute는 "현재(가장 최근) plan의 결과"일 때만 함께 복원한다 — 복원된 plan보다
+        // 더 오래된 execute라면 이전에 끝난 별개 파이프라인이라 같이 보여주면 혼동만 준다.
+        if (lastExecute && (!lastPlan || lastExecute.createdAt > lastPlan.createdAt)) {
+          setExecuteTask(lastExecute);
+          if (lastExecute.status === "running" || lastExecute.phase === "testing") {
+            pollTask(lastExecute.id, setExecuteTask);
+          }
+        }
+      } catch {
+        // 복원 실패는 조용히 무시한다 — 빈 상태로 시작해도 새로 계획을 만들 수는 있다.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, cardId, pollTask]);
+
+  // Gate 미해결 상태(복원된 것 포함)로 아직 끝나지 않은 파이프라인이 있으면, 같은 카드에
+  // 새 계획 생성을 막는다(서버도 동일하게 막지만, 여기서 먼저 걸러 불필요한 요청/에러를 줄인다).
+  const pipelineActive =
+    (planTask != null && isTaskActive(planTask)) || (executeTask != null && isTaskActive(executeTask));
+
   async function handlePlan() {
     setError(null);
     setFilesDraft(null);
@@ -327,12 +378,7 @@ export function AiTaskPanel({
     <div className="tf-cdAi">
       <div className="tf-cdAiHead">
         <span>AI 작업 (Claude Code)</span>
-        <button
-          type="button"
-          className="tf-btn"
-          onClick={handlePlan}
-          disabled={planTask?.status === "running"}
-        >
+        <button type="button" className="tf-btn" onClick={handlePlan} disabled={pipelineActive}>
           {planTask?.status === "running" ? "계획 생성 중..." : "작업 계획 만들기"}
         </button>
       </div>

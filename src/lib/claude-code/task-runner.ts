@@ -3,11 +3,19 @@ import { getCard, getProjectRootPath } from "@/lib/local-store/project-data";
 import {
   completeTask,
   createTask,
+  getTasksForCard,
   markAwaitingTestApproval,
   setPlanFileCandidates,
 } from "@/lib/local-store/task-store";
 import type { Card } from "@/types/project";
+import { isTaskActive } from "@/types/task";
 import type { Task, TaskKind } from "@/types/task";
+
+/**
+ * 같은 카드에 이미 진행 중인(승인 대기 포함) 작업이 있어 새 요청을 거부할 때 던진다.
+ * "프로젝트/카드 없음"(404)과 구분해 호출한 라우트가 409로 응답할 수 있게 한다.
+ */
+export class TaskConflictError extends Error {}
 
 import { MCP_SERVER_KEY, removeMcpConfig, writeMcpConfig } from "./mcp-config";
 import { extractPlannedFiles, filterPathsWithinRoot } from "./plan-files";
@@ -108,6 +116,19 @@ export async function runCardTask(
   const rootPath = await getProjectRootPath(projectId);
   const card = await getCard(projectId, cardId);
   if (!rootPath || !card) return null;
+
+  // 동시 실행 가드: plan은 이 카드에 진행 중인(아직 Gate를 다 끝내지 않은) 작업이 있으면
+  // 또 새로 만들지 못한다. execute는 plan이 applying 단계(이번 승인된 파이프라인)인 것은
+  // 당연히 허용하되, 같은 카드에 execute가 이미 진행 중이면(중복 클릭 등) 거부한다.
+  const existingTasks = (await getTasksForCard(projectId, cardId)) ?? [];
+  if (kind === "plan" && existingTasks.some((t) => isTaskActive(t))) {
+    throw new TaskConflictError(
+      "이 카드에 이미 진행 중인 작업이 있습니다. 먼저 끝내거나 승인/거부한 뒤 다시 시도하세요.",
+    );
+  }
+  if (kind === "execute" && existingTasks.some((t) => t.kind === "execute" && isTaskActive(t))) {
+    throw new TaskConflictError("이 카드에 이미 실행 중인 작업이 있습니다.");
+  }
 
   const allowedPaths = options?.allowedPaths;
   const prompt = buildPrompt(card, kind, projectId, allowedPaths, options?.previousFailure);

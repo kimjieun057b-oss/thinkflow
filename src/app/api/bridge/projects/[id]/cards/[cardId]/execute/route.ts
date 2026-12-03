@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { runCardTask } from "@/lib/claude-code/task-runner";
+import { TaskConflictError, runCardTask } from "@/lib/claude-code/task-runner";
 
 type Context = { params: Promise<{ id: string; cardId: string }> };
 
@@ -35,12 +35,19 @@ export async function POST(request: Request, { params }: Context) {
         }
       : undefined;
 
-  const task = await runCardTask(id, cardId, "execute", { allowedPaths, previousFailure });
-  if (!task) {
-    return NextResponse.json(
-      { error: "프로젝트 또는 카드를 찾을 수 없습니다." },
-      { status: 404 },
-    );
+  try {
+    const task = await runCardTask(id, cardId, "execute", { allowedPaths, previousFailure });
+    if (!task) {
+      return NextResponse.json(
+        { error: "프로젝트 또는 카드를 찾을 수 없습니다." },
+        { status: 404 },
+      );
+    }
+    return NextResponse.json({ task }, { status: 202 });
+  } catch (error) {
+    if (error instanceof TaskConflictError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
+    throw error;
   }
-  return NextResponse.json({ task }, { status: 202 });
 }

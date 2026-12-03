@@ -7,6 +7,7 @@ import { CARD_STATUSES, CARD_STATUS_LABEL } from "@/constants/card";
 import type { Card, CardStatus, TodoItem } from "@/types/project";
 
 import { AiTaskPanel } from "./ai-task-panel";
+import { CardTaskLogPanel } from "./card-task-log-panel";
 import "./card-detail-panel.css";
 
 type CardPatch = Partial<
@@ -240,6 +241,10 @@ export function CardDetailPanel({
         projectCardCount={projectCardCount}
         onUpdateCard={(patch) => onUpdateCard(patch)}
       />
+
+      <hr className="tf-cdDivider" />
+
+      <CardTaskLogPanel key={card.id} projectId={projectId} cardId={card.id} />
     </div>
   );
 }
