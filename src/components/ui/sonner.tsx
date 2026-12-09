@@ -1,15 +1,15 @@
 "use client"
 
-import { useTheme } from "next-themes"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
 
+// 이 앱은 next-themes ThemeProvider를 두지 않는다(다크모드 토글 기능 없음) — useTheme()을
+// Provider 없이 호출하면 next build의 정적 생성 단계에서 React 19 dispatcher가 비어 있어
+// "Cannot read properties of null (reading 'useContext')"로 빌드가 깨진다. 테마 고정값만 쓴다.
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = "system" } = useTheme()
-
   return (
     <Sonner
-      theme={theme as ToasterProps["theme"]}
+      theme="system"
       className="toaster group"
       icons={{
         success: (
