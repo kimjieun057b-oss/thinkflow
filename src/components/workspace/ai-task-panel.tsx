@@ -69,6 +69,8 @@ export function AiTaskPanel({
     null,
   );
   const [gitWarningAck, setGitWarningAck] = useState(false);
+  // Gate 1에서 승인/거부 대신 직접 입력해 다시 요청할 내용.
+  const [feedbackText, setFeedbackText] = useState("");
   // Gate 2(테스트 실행 승인) 상태. taskId를 같이 들고 있어서 다른 execute Task로 넘어가면 버린다.
   const [testCommands, setTestCommands] = useState<{ taskId: string; commands: TestCommand[] } | null>(
     null,
@@ -76,6 +78,9 @@ export function AiTaskPanel({
   const [selectedCommandId, setSelectedCommandId] = useState<string | null>(null);
   // Gate 3(카드 반영) 선택값. null이면 테스트 결과 기준 기본 제안값을 보여준다.
   const [cardStatusChoice, setCardStatusChoice] = useState<CardStatus | null>(null);
+  // Gate 4(커밋 승인) 편집용 임시 입력값. taskId를 같이 들고 있어서, 다른 execute Task로
+  // 넘어가면(allowedPaths가 바뀌었을 수 있어) 이전에 편집한 메시지를 쓰지 않는다.
+  const [commitDraft, setCommitDraft] = useState<{ taskId: string; text: string } | null>(null);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(
@@ -150,6 +155,18 @@ export function AiTaskPanel({
   const suggestedStatus: CardStatus =
     executeTask?.testResult?.exitCode === 0 ? "done" : "blocked";
   const cardStatusValue = cardStatusChoice ?? suggestedStatus;
+  // Gate 4: 커밋 메시지 초안. 승인된 파일 범위(allowedPaths)를 그대로 본문에 나열한다 —
+  // 실제 커밋도 이 범위만 대상으로 하므로, 보여주는 파일과 커밋되는 파일이 항상 일치한다.
+  const commitMessageText =
+    executeTask && commitDraft?.taskId === executeTask.id
+      ? commitDraft.text
+      : (() => {
+          const files = executeTask?.allowedPaths ?? [];
+          const fileList = files.length
+            ? files.map((f) => `- ${f}`).join("\n")
+            : "- (변경 파일 정보 없음)";
+          return `feat: ${cardTitle}\n\n변경 파일:\n${fileList}`;
+        })();
 
   const pollTask = useCallback(
     (taskId: string, onUpdate: (task: Task) => void) => {
@@ -174,10 +191,12 @@ export function AiTaskPanel({
   // 카드 패널이 (다른 카드를 봤다가 돌아오는 등으로) 새로 mount될 때, 이 카드에 이미 기록된
   // 작업이 있으면 복원한다 — 그래야 백그라운드에서 계속 돌고 있는 작업을 "진행 중"으로 보여줄
   // 수 있고, 끝난 작업의 마지막 결과(성공/실패)도 빈 화면이 아니라 그대로 보여줄 수 있다.
-  const restoredRef = useRef(false);
   useEffect(() => {
-    if (restoredRef.current) return;
-    restoredRef.current = true;
+    // "한 번만 복원" 가드를 ref로 걸면(restoredRef.current 체크) React Strict Mode의
+    // 의도된 effect 이중 실행(mount→cleanup→mount) 때문에 깨진다 — 첫 실행이 fetch를 시작하자마자
+    // cleanup이 cancelled를 true로 만들어 그 결과를 버리고, 두 번째 실행은 ref가 이미 true라
+    // 아예 fetch를 새로 시작하지 않아서 복원이 영영 안 된다(에러 없이 조용히 실패). ref 가드
+    // 없이 cancelled 플래그만으로 막아야 두 번째 실행이 정상적으로 다시 fetch한다.
     let cancelled = false;
     (async () => {
       try {
@@ -207,8 +226,17 @@ export function AiTaskPanel({
             pollTask(lastExecute.id, setExecuteTask);
           }
         }
-      } catch {
-        // 복원 실패는 조용히 무시한다 — 빈 상태로 시작해도 새로 계획을 만들 수는 있다.
+      } catch (err) {
+        // 예전엔 조용히 무시했지만, 그러면 복원이 실패해도 "아직 아무 작업도 안 한 빈 카드"와
+        // 똑같아 보여 구분이 안 됐다(승인 대기 중인 작업이 분명히 있는데 버튼이 안 보이는 등) —
+        // 원인을 바로 알 수 있게 에러로 보여준다.
+        if (!cancelled) {
+          setError(
+            err instanceof Error
+              ? `이전 작업 기록을 불러오지 못했습니다: ${err.message}`
+              : "이전 작업 기록을 불러오지 못했습니다.",
+          );
+        }
       }
     })();
     return () => {
@@ -226,6 +254,7 @@ export function AiTaskPanel({
     setFilesDraft(null);
     setGitStatus(null);
     setGitWarningAck(false);
+    setFeedbackText("");
     try {
       const { task } = await requestJson<{ task: Task }>(
         `/api/bridge/projects/${projectId}/cards/${cardId}/plan`,
@@ -269,8 +298,39 @@ export function AiTaskPanel({
       setFilesDraft(null);
       setGitStatus(null);
       setGitWarningAck(false);
+      setFeedbackText("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "계획 거부에 실패했습니다.");
+    }
+  }
+
+  // Gate 1에서 승인/거부 대신, 사용자가 직접 입력한 요청을 반영해 계획을 다시 만든다.
+  // 서버의 "같은 카드에 이미 진행 중인 plan Task가 있으면 막는" 가드에 걸리지 않도록,
+  // 먼저 현재 plan Task를 reject-plan으로 정리한 뒤 새 요청을 보낸다.
+  async function handleReplanWithFeedback() {
+    if (!planTask || !feedbackText.trim()) return;
+    setError(null);
+    try {
+      await requestJson<{ task: Task }>(
+        `/api/bridge/projects/${projectId}/tasks/${planTask.id}/reject-plan`,
+        { method: "POST" },
+      );
+      const { task } = await requestJson<{ task: Task }>(
+        `/api/bridge/projects/${projectId}/cards/${cardId}/plan`,
+        {
+          method: "POST",
+          body: JSON.stringify({ feedback: feedbackText, previousPlanText: planTask.resultText }),
+        },
+      );
+      setPlanTask(task);
+      setExecuteTask(null);
+      setFilesDraft(null);
+      setGitStatus(null);
+      setGitWarningAck(false);
+      setFeedbackText("");
+      pollTask(task.id, setPlanTask);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "요청 반영에 실패했습니다.");
     }
   }
 
@@ -374,6 +434,64 @@ export function AiTaskPanel({
     }
   }
 
+  /** Gate 4 승인: 보여준(또는 직접 고친) 메시지로 승인된 파일 범위만 커밋한다. push는 하지 않는다. */
+  async function handleApproveCommit() {
+    if (!executeTask) return;
+    setError(null);
+    try {
+      const { task } = await requestJson<{ task: Task }>(
+        `/api/bridge/projects/${projectId}/tasks/${executeTask.id}/commit`,
+        { method: "POST", body: JSON.stringify({ message: commitMessageText }) },
+      );
+      setExecuteTask(task);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "커밋에 실패했습니다.");
+    }
+  }
+
+  async function handleSkipCommit() {
+    if (!executeTask) return;
+    setError(null);
+    try {
+      const { task } = await requestJson<{ task: Task }>(
+        `/api/bridge/projects/${projectId}/tasks/${executeTask.id}/skip-commit`,
+        { method: "POST" },
+      );
+      setExecuteTask(task);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "건너뛰기에 실패했습니다.");
+    }
+  }
+
+  /** Gate 5 승인: 커밋한 내용을 origin으로 push한다. 명시적으로 승인하기 전까지는 호출되지 않는다. */
+  async function handleApprovePush() {
+    if (!executeTask) return;
+    setError(null);
+    try {
+      const { task } = await requestJson<{ task: Task }>(
+        `/api/bridge/projects/${projectId}/tasks/${executeTask.id}/push`,
+        { method: "POST" },
+      );
+      setExecuteTask(task);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "push에 실패했습니다.");
+    }
+  }
+
+  async function handleSkipPush() {
+    if (!executeTask) return;
+    setError(null);
+    try {
+      const { task } = await requestJson<{ task: Task }>(
+        `/api/bridge/projects/${projectId}/tasks/${executeTask.id}/skip-push`,
+        { method: "POST" },
+      );
+      setExecuteTask(task);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "건너뛰기에 실패했습니다.");
+    }
+  }
+
   return (
     <div className="tf-cdAi">
       <div className="tf-cdAiHead">
@@ -459,6 +577,28 @@ export function AiTaskPanel({
             </button>
             <button type="button" className="tf-btn" onClick={handleRejectPlan}>
               거부
+            </button>
+          </div>
+
+          <hr className="tf-cdDivider" />
+          <p className="tf-cdAiNote">
+            이 계획이 마음에 들지 않으면, 원하는 방향을 직접 적어서 다시 요청할 수 있습니다.
+          </p>
+          <textarea
+            className="tf-cdTextarea"
+            placeholder="예: 이 파일은 건드리지 말고, 다른 방식으로 구현해줘"
+            value={feedbackText}
+            onChange={(e) => setFeedbackText(e.target.value)}
+            rows={3}
+          />
+          <div className="tf-cdAiGateActions">
+            <button
+              type="button"
+              className="tf-btn"
+              onClick={handleReplanWithFeedback}
+              disabled={!feedbackText.trim()}
+            >
+              이 요청으로 계획 다시 만들기
             </button>
           </div>
         </div>
@@ -608,8 +748,59 @@ export function AiTaskPanel({
         </div>
       )}
 
+      {executeTask?.phase === "awaiting_commit_approval" && (
+        <div className="tf-cdAiGate">
+          <p className="tf-cdAiNote">
+            변경 사항을 git에 커밋할까요? 아래 메시지를 확인하거나 직접 고친 뒤 승인하세요.
+            승인된 파일 범위만 커밋합니다(원격이 연결된 저장소면, 커밋 후 push 여부를 다시
+            물어봅니다).
+          </p>
+          <textarea
+            className="tf-cdTextarea"
+            value={commitMessageText}
+            onChange={(e) =>
+              executeTask && setCommitDraft({ taskId: executeTask.id, text: e.target.value })
+            }
+            rows={6}
+          />
+          <div className="tf-cdAiGateActions">
+            <button type="button" className="tf-btn tf-btnDark" onClick={handleApproveCommit}>
+              커밋 승인
+            </button>
+            <button type="button" className="tf-btn" onClick={handleSkipCommit}>
+              건너뛰기
+            </button>
+          </div>
+        </div>
+      )}
+
+      {executeTask?.phase === "awaiting_push_approval" && (
+        <div className="tf-cdAiGate">
+          <p className="tf-cdAiNote">
+            방금 커밋한 내용을 원격(origin)으로 push할까요? 승인하면 현재 브랜치를 push합니다.
+          </p>
+          <div className="tf-cdAiGateActions">
+            <button type="button" className="tf-btn tf-btnDark" onClick={handleApprovePush}>
+              push 승인
+            </button>
+            <button type="button" className="tf-btn" onClick={handleSkipPush}>
+              건너뛰기
+            </button>
+          </div>
+        </div>
+      )}
+
       {executeTask?.phase === "done" && (
-        <p className="tf-cdAiNote">이 작업이 마무리되었습니다.</p>
+        <p className="tf-cdAiNote">
+          이 작업이 마무리되었습니다.
+          {executeTask.commitMessage && (
+            <>
+              {" "}
+              커밋됨: <code>{executeTask.commitMessage.split("\n")[0]}</code>
+            </>
+          )}
+          {executeTask.pushed && " · push 완료"}
+        </p>
       )}
 
       {error && <p className="tf-cdAiError">{error}</p>}

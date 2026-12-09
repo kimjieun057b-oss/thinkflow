@@ -1,0 +1,24 @@
+/* 카드 상세 패널(card-detail-panel.css .tf-cd) 스크롤바와 통일한 스타일. */
+.tf-epdScroll {
+  scrollbar-width: thin;
+  scrollbar-color: #d8d5ec transparent;
+}
+.tf-epdScroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.tf-epdScroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.tf-epdScroll::-webkit-scrollbar-thumb {
+  background-color: #d8d5ec;
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.tf-epdScroll:hover::-webkit-scrollbar-thumb {
+  background-color: #6f61c9;
+}
+.tf-epdScroll::-webkit-scrollbar-corner {
+  background: transparent;
+}

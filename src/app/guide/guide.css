@@ -1,0 +1,223 @@
+/* 사용자 가이드 페이지. tf-shell(app-shell.css)의 CSS 변수를 그대로 쓴다. */
+
+.tf-guide {
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  background: var(--tf-bg);
+  overflow: hidden;
+}
+
+/* 왼쪽 탭 메뉴 (워크스페이스 탐색기 tf-left/tf-treeItem과 같은 패턴) */
+.tf-guideTabs {
+  background: var(--tf-white);
+  border-right: 1px solid var(--tf-line);
+  padding: 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.tf-guideTab {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 9px 9px;
+  border-radius: 8px;
+  color: #6d6d82;
+  cursor: pointer;
+}
+
+.tf-guideTab:hover {
+  background: #f8f7fc;
+}
+
+.tf-guideTabActive {
+  background: var(--tf-lav-soft);
+  color: var(--tf-lav-ink);
+}
+
+.tf-guideTabNum {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 800;
+  color: #a39fcf;
+  width: 16px;
+}
+
+.tf-guideTabActive .tf-guideTabNum {
+  color: var(--tf-lav-ink);
+}
+
+.tf-guideTabTitle {
+  font-size: 11.5px;
+  line-height: 1.4;
+  font-weight: 650;
+}
+
+/* 오른쪽 내용 패널 */
+.tf-guideContent {
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  padding: 28px 34px 60px;
+}
+
+.tf-guideSection {
+  max-width: 700px;
+  display: flex;
+  gap: 16px;
+}
+
+.tf-guideNum {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--tf-lav-dark);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.tf-guideBody {
+  min-width: 0;
+  flex: 1;
+}
+
+.tf-guideBody h2 {
+  margin: 0 0 8px;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+  color: var(--tf-ink);
+}
+
+.tf-guideSummary {
+  margin: 0 0 18px;
+  color: #6d6d82;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.tf-guideSteps {
+  margin: 0 0 18px;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 직계 자식에만 적용 — 안에 중첩된 tf-guideSubList의 li까지 flex가 새지 않게 한다. */
+.tf-guideSteps > li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--tf-ink);
+}
+
+.tf-guideStepIdx {
+  flex-shrink: 0;
+  width: 19px;
+  height: 19px;
+  border-radius: 5px;
+  background: var(--tf-lav-soft);
+  color: var(--tf-lav-ink);
+  font-size: 10.5px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  margin-top: 2px;
+}
+
+.tf-guideStepText {
+  min-width: 0;
+  flex: 1;
+}
+
+.tf-guideSubList {
+  margin: 8px 0 0;
+  padding: 0 0 0 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  list-style: disc;
+}
+
+.tf-guideSubList li {
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: #55556b;
+}
+
+.tf-guideCallout {
+  background: #fff8ec;
+  border: 1px solid #f3e3bf;
+  border-radius: 9px;
+  padding: 14px 16px;
+}
+
+.tf-guideCalloutTitle {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #a6741f;
+  margin-bottom: 9px;
+  letter-spacing: 0.2px;
+}
+
+.tf-guideCallout ul {
+  margin: 0;
+  padding: 0 0 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tf-guideCallout li {
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: #7a5c24;
+}
+
+.tf-guideCallout code {
+  background: rgba(166, 116, 31, 0.1);
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-size: 11.5px;
+}
+
+.tf-guideBody code {
+  background: var(--tf-lav-soft);
+  color: var(--tf-lav-ink);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 12px;
+}
+
+@media (max-width: 900px) {
+  .tf-guide {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .tf-guideTabs {
+    flex-direction: row;
+    flex-wrap: wrap;
+    border-right: none;
+    border-bottom: 1px solid var(--tf-line);
+  }
+  .tf-guideTab {
+    width: auto;
+  }
+}

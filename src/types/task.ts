@@ -13,6 +13,8 @@ export type TaskPhase =
   | "testing"
   | "awaiting_result_approval"
   | "updating_card"
+  | "awaiting_commit_approval"
+  | "awaiting_push_approval"
   | "done";
 
 export interface TaskTestResult {
@@ -44,6 +46,10 @@ export interface Task {
   testCommand: string | null;
   /** testing 단계 실행 결과. */
   testResult: TaskTestResult | null;
+  /** Gate 4(커밋 승인)에서 승인되어 실제로 커밋에 쓰인 메시지. 건너뛰었거나 아직 미도달이면 null. */
+  commitMessage: string | null;
+  /** Gate 5(push 승인)에서 실제로 push했는지. 건너뛰었거나 아직 미도달이면 false. */
+  pushed: boolean;
 }
 
 /**

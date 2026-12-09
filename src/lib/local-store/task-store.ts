@@ -22,6 +22,8 @@ function normalizeTask(task: Partial<Task>): Task {
     diffSummary: task.diffSummary ?? null,
     testCommand: task.testCommand ?? null,
     testResult: task.testResult ?? null,
+    commitMessage: task.commitMessage ?? null,
+    pushed: task.pushed ?? false,
   } as Task;
 }
 
@@ -67,6 +69,8 @@ export async function createTask(
     diffSummary: null,
     testCommand: null,
     testResult: null,
+    commitMessage: null,
+    pushed: false,
   };
 
   const tasks = await readTasks(entry.rootPath);
@@ -256,11 +260,17 @@ export async function completeTesting(
 }
 
 /**
- * Gate 3 종료: 사용자가 결과를 확인하고(카드에 반영했든 건너뛰었든) 파이프라인을 끝낸다.
+ * Gate 3 종료: 사용자가 결과를 확인하고(카드에 반영했든 건너뛰었든) 다음 단계로 넘어간다.
  * 카드 상태 반영 자체는 여기서 하지 않는다 — 클라이언트가 기존 카드 수정 경로(onUpdateCard)로
- * 직접 처리하고, 이 함수는 그 뒤 Task의 진행 상태만 "done"으로 마감한다.
+ * 직접 처리하고, 이 함수는 그 뒤 Task의 진행 상태만 전환한다.
+ * git 저장소가 아니면(skipCommitGate) 커밋할 대상이 없으므로 Gate 4 없이 바로 "done"으로
+ * 마감하고, git 저장소이면 Gate 4(커밋 승인 대기)로 넘어간다.
  */
-export async function finalizeTask(projectId: string, taskId: string): Promise<Task | null> {
+export async function finalizeTask(
+  projectId: string,
+  taskId: string,
+  options?: { skipCommitGate?: boolean },
+): Promise<Task | null> {
   const entry = await getRegistryEntry(projectId);
   if (!entry) return null;
 
@@ -268,6 +278,92 @@ export async function finalizeTask(projectId: string, taskId: string): Promise<T
   const idx = tasks.findIndex((t) => t.id === taskId);
   if (idx === -1) return null;
   if (tasks[idx].phase !== "awaiting_result_approval") return tasks[idx];
+
+  const updated: Task = {
+    ...tasks[idx],
+    phase: options?.skipCommitGate ? "done" : "awaiting_commit_approval",
+    updatedAt: now(),
+  };
+  tasks[idx] = updated;
+  await writeTasks(entry.rootPath, tasks);
+  return updated;
+}
+
+/**
+ * Gate 4 승인: 사용자가 (미리 작성된) 커밋 메시지를 확인/수정한 뒤 커밋을 승인했다.
+ * 실제 git 커밋 실행은 호출부(route handler)에서 먼저 수행하고, 성공한 뒤에만 이 함수를
+ * 불러 Task에 사용된 메시지를 기록한다. 원격(origin)이 있으면 Gate 5(push 승인 대기)로,
+ * 없으면(push할 곳이 없음) 바로 "done"으로 마감한다.
+ */
+export async function approveCommit(
+  projectId: string,
+  taskId: string,
+  message: string,
+  options?: { skipPushGate?: boolean },
+): Promise<Task | null> {
+  const entry = await getRegistryEntry(projectId);
+  if (!entry) return null;
+
+  const tasks = await readTasks(entry.rootPath);
+  const idx = tasks.findIndex((t) => t.id === taskId);
+  if (idx === -1) return null;
+  if (tasks[idx].phase !== "awaiting_commit_approval") return tasks[idx];
+
+  const updated: Task = {
+    ...tasks[idx],
+    phase: options?.skipPushGate ? "done" : "awaiting_push_approval",
+    commitMessage: message,
+    updatedAt: now(),
+  };
+  tasks[idx] = updated;
+  await writeTasks(entry.rootPath, tasks);
+  return updated;
+}
+
+/** Gate 4 건너뛰기: 커밋하지 않고 파이프라인만 "done"으로 마감한다(push할 것도 없다). */
+export async function skipCommit(projectId: string, taskId: string): Promise<Task | null> {
+  const entry = await getRegistryEntry(projectId);
+  if (!entry) return null;
+
+  const tasks = await readTasks(entry.rootPath);
+  const idx = tasks.findIndex((t) => t.id === taskId);
+  if (idx === -1) return null;
+  if (tasks[idx].phase !== "awaiting_commit_approval") return tasks[idx];
+
+  const updated: Task = { ...tasks[idx], phase: "done", updatedAt: now() };
+  tasks[idx] = updated;
+  await writeTasks(entry.rootPath, tasks);
+  return updated;
+}
+
+/**
+ * Gate 5 승인: 사용자가 push를 승인했다. 실제 git push 실행은 호출부(route handler)에서
+ * 먼저 수행하고, 성공한 뒤에만 이 함수를 불러 pushed를 기록하고 파이프라인을 마감한다.
+ */
+export async function approvePush(projectId: string, taskId: string): Promise<Task | null> {
+  const entry = await getRegistryEntry(projectId);
+  if (!entry) return null;
+
+  const tasks = await readTasks(entry.rootPath);
+  const idx = tasks.findIndex((t) => t.id === taskId);
+  if (idx === -1) return null;
+  if (tasks[idx].phase !== "awaiting_push_approval") return tasks[idx];
+
+  const updated: Task = { ...tasks[idx], phase: "done", pushed: true, updatedAt: now() };
+  tasks[idx] = updated;
+  await writeTasks(entry.rootPath, tasks);
+  return updated;
+}
+
+/** Gate 5 건너뛰기: push하지 않고 파이프라인만 "done"으로 마감한다. */
+export async function skipPush(projectId: string, taskId: string): Promise<Task | null> {
+  const entry = await getRegistryEntry(projectId);
+  if (!entry) return null;
+
+  const tasks = await readTasks(entry.rootPath);
+  const idx = tasks.findIndex((t) => t.id === taskId);
+  if (idx === -1) return null;
+  if (tasks[idx].phase !== "awaiting_push_approval") return tasks[idx];
 
   const updated: Task = { ...tasks[idx], phase: "done", updatedAt: now() };
   tasks[idx] = updated;
@@ -353,4 +449,13 @@ export async function getTasksForCard(projectId: string, cardId: string): Promis
 
   const tasks = await readTasks(entry.rootPath);
   return tasks.filter((t) => t.cardId === cardId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+/** 상단 헤더의 "실행 기록" — 카드 구분 없이 이 프로젝트의 모든 Task를 보여줄 때 쓴다. */
+export async function getAllTasks(projectId: string): Promise<Task[] | null> {
+  const entry = await getRegistryEntry(projectId);
+  if (!entry) return null;
+
+  const tasks = await readTasks(entry.rootPath);
+  return [...tasks].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }

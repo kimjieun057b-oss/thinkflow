@@ -17,6 +17,22 @@ import type { Task, TaskKind } from "@/types/task";
  */
 export class TaskConflictError extends Error {}
 
+/**
+ * "이 카드에 이미 진행 중인 작업이 있는지" 확인(getTasksForCard, 파일 읽기)과 그 결과로
+ * 새 Task를 만드는(createTask, 파일 쓰기) 것 사이에는 await로 끊긴 간격이 있다. 그 사이에
+ * 같은 카드에 대한 두 번째 요청(두 탭에서 거의 동시에 클릭하는 경우 등)이 들어오면 둘 다
+ * "진행 중인 작업 없음"을 보고 통과해버려, 같은 카드에 Task가 2개 생길 수 있다. 파일 I/O는
+ * 그 틈을 막기 어려우니, 같은 Node 프로세스 안에서는 이 동기 Set으로 그 확인~생성 구간 전체를
+ * 잠궈 두 번째 요청이 끼어들 틈 자체를 없앤다.
+ */
+const pendingCardLocks = new Set<string>();
+
+function lockKeyFor(projectId: string, cardId: string, kind: TaskKind): string {
+  // plan은 카드 단위로 전체를 잠그고(같은 카드에 plan이든 execute든 진행 중이면 막음),
+  // execute는 종류별로 따로 잠궈서 "plan이 applying 단계"인 정상 상태는 막지 않는다.
+  return kind === "execute" ? `${projectId}:${cardId}:execute` : `${projectId}:${cardId}`;
+}
+
 import { MCP_SERVER_KEY, removeMcpConfig, writeMcpConfig } from "./mcp-config";
 import { extractPlannedFiles, filterPathsWithinRoot } from "./plan-files";
 import { removePermissionSettings, writePermissionSettings } from "./permission-settings";
@@ -36,6 +52,14 @@ export interface PreviousTestFailure {
   stderr: string;
 }
 
+/** Gate 1에서 "이 요청으로 계획 다시 만들기"로 넘어오는, 사용자가 직접 적은 추가 요청. */
+export interface PlanFeedback {
+  /** 사용자가 입력한 자유 텍스트 — 승인/거부만으로는 표현 못 하는 구체적 요청. */
+  feedback: string;
+  /** 이전에 제안됐던 계획 응답(resultText). AI가 뭘 바꿔야 하는지 맥락으로 참고한다. */
+  previousPlanText: string | null;
+}
+
 const MAX_RETRY_LOG_CHARS = 3_000;
 
 function truncateForPrompt(text: string): string {
@@ -48,6 +72,7 @@ function buildPrompt(
   projectId: string,
   allowedPaths?: string[],
   previousFailure?: PreviousTestFailure,
+  planFeedback?: PlanFeedback,
 ): string {
   const criteria = card.completionCriteria.length
     ? card.completionCriteria.map((c) => `- ${c}`).join("\n")
@@ -69,7 +94,19 @@ ${todos}
 ThinkFlow MCP 도구(get_card_context)를 사용할 때는 projectId="${projectId}", cardId="${card.id}"를 인자로 전달하세요. 카드 상태는 이 도구로 바꿀 수 없습니다 — 테스트 결과가 확인된 뒤 사용자가 직접 반영합니다.`;
 
   if (kind === "plan") {
-    return `${header}
+    // "이 요청으로 계획 다시 만들기": 이전 제안과 사용자 피드백을 같이 보여줘서, 처음부터
+    // 다시 생각하지 않고 그 피드백을 반영해 고치도록 한다.
+    const feedbackNote = planFeedback
+      ? `\n\n이전에 이 카드에 대해 아래와 같은 계획을 제안했습니다:\n${
+          planFeedback.previousPlanText
+            ? truncateForPrompt(planFeedback.previousPlanText)
+            : "(이전 제안 내용 없음)"
+        }\n\n사용자가 이 제안에 대해 다음과 같이 요청했습니다. 이 요청을 반영해서 계획을 다시 작성하세요:\n${
+          planFeedback.feedback
+        }`
+      : "";
+
+    return `${header}${feedbackNote}
 
 지금은 계획 단계입니다. 파일을 수정하지 말고, 이 카드를 구현하기 위한 구체적인 작업 계획(수정할 파일, 순서, 확인할 점)을 설명하세요.
 
@@ -111,7 +148,11 @@ export async function runCardTask(
   projectId: string,
   cardId: string,
   kind: TaskKind,
-  options?: { allowedPaths?: string[]; previousFailure?: PreviousTestFailure },
+  options?: {
+    allowedPaths?: string[];
+    previousFailure?: PreviousTestFailure;
+    planFeedback?: PlanFeedback;
+  },
 ): Promise<Task | null> {
   const rootPath = await getProjectRootPath(projectId);
   const card = await getCard(projectId, cardId);
@@ -120,22 +161,55 @@ export async function runCardTask(
   // 동시 실행 가드: plan은 이 카드에 진행 중인(아직 Gate를 다 끝내지 않은) 작업이 있으면
   // 또 새로 만들지 못한다. execute는 plan이 applying 단계(이번 승인된 파이프라인)인 것은
   // 당연히 허용하되, 같은 카드에 execute가 이미 진행 중이면(중복 클릭 등) 거부한다.
-  const existingTasks = (await getTasksForCard(projectId, cardId)) ?? [];
-  if (kind === "plan" && existingTasks.some((t) => isTaskActive(t))) {
+  // "확인 → 생성" 사이의 await 간격을 동기 Set 잠금으로 막아, 두 요청이 거의 동시에 들어와도
+  // 둘 다 "진행 중 없음"을 통과해 Task가 2개 생기는 일이 없게 한다.
+  const lockKey = lockKeyFor(projectId, cardId, kind);
+  if (pendingCardLocks.has(lockKey)) {
     throw new TaskConflictError(
-      "이 카드에 이미 진행 중인 작업이 있습니다. 먼저 끝내거나 승인/거부한 뒤 다시 시도하세요.",
+      kind === "execute"
+        ? "이 카드에 이미 실행 중인 작업이 있습니다."
+        : "이 카드에 이미 진행 중인 작업이 있습니다. 먼저 끝내거나 승인/거부한 뒤 다시 시도하세요.",
     );
   }
-  if (kind === "execute" && existingTasks.some((t) => t.kind === "execute" && isTaskActive(t))) {
-    throw new TaskConflictError("이 카드에 이미 실행 중인 작업이 있습니다.");
-  }
+  pendingCardLocks.add(lockKey);
 
-  const allowedPaths = options?.allowedPaths;
-  const prompt = buildPrompt(card, kind, projectId, allowedPaths, options?.previousFailure);
-  const task = await createTask(projectId, { cardId, kind, prompt, allowedPaths });
+  let task: Task | null;
+  try {
+    const existingTasks = (await getTasksForCard(projectId, cardId)) ?? [];
+    if (kind === "plan" && existingTasks.some((t) => isTaskActive(t))) {
+      throw new TaskConflictError(
+        "이 카드에 이미 진행 중인 작업이 있습니다. 먼저 끝내거나 승인/거부한 뒤 다시 시도하세요.",
+      );
+    }
+    // "awaiting_result_approval"(Gate 3: 테스트 결과 보고 재시도/중단/반영을 고르는 대기 상태)은
+    // 막지 않는다 — Gate 3의 "재시도" 버튼이 바로 이 상태에서 새 execute를 또 만드는 동작이라,
+    // 여길 막으면 재시도 버튼 자체가 항상 막혀버린다. 진짜 동시 실행(applying/testing/
+    // awaiting_test_approval)만 막으면 된다.
+    if (
+      kind === "execute" &&
+      existingTasks.some(
+        (t) => t.kind === "execute" && isTaskActive(t) && t.phase !== "awaiting_result_approval",
+      )
+    ) {
+      throw new TaskConflictError("이 카드에 이미 실행 중인 작업이 있습니다.");
+    }
+
+    const allowedPaths = options?.allowedPaths;
+    const prompt = buildPrompt(
+      card,
+      kind,
+      projectId,
+      allowedPaths,
+      options?.previousFailure,
+      options?.planFeedback,
+    );
+    task = await createTask(projectId, { cardId, kind, prompt, allowedPaths });
+  } finally {
+    pendingCardLocks.delete(lockKey);
+  }
   if (!task) return null;
 
-  void executeInBackground(projectId, task.id, rootPath, prompt, kind, allowedPaths);
+  void executeInBackground(projectId, task.id, rootPath, task.prompt, kind, options?.allowedPaths);
 
   return task;
 }
@@ -179,6 +253,11 @@ async function executeInBackground(
       mcpConfigPath,
       settingsPath: settingsPath ?? undefined,
       allowedTools: MCP_TOOL_NAMES,
+      // execute는 실제 파일 수정(+대상에 따라 꽤 큰 작업)까지 포함해 plan보다 훨씬 오래 걸릴 수
+      // 있다. run-claude-code.ts의 기본 5분은 plan 같은 조사성 호출 기준이라 execute에는 너무
+      // 짧아서, 끝까지 가기도 전에 "시간 초과"로 죽는 일이 흔했다 — kind별로 다르게 준다.
+      // 더 오래 걸려도 막힌 건 아니고, 끝나지 않으면 카드 패널의 "취소"로 언제든 멈출 수 있다.
+      timeoutMs: kind === "execute" ? 30 * 60_000 : 10 * 60_000,
     });
 
     const deniedNote =

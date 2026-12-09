@@ -19,6 +19,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { FolderBrowserDialog } from "@/components/shared/folder-browser-dialog";
+import "./edit-project-dialog.css";
 
 const DEFAULT_TEST_TIMEOUT_MS = 120_000;
 
@@ -146,7 +147,7 @@ export function EditProjectDialog({
   return (
     <>
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md tf-epdScroll">
         <form onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle>프로젝트 정보 수정</DialogTitle>

@@ -1,13 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDownIcon, ChevronRightIcon, PlusIcon, TrashIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, FileTextIcon, PlusIcon, TrashIcon } from "lucide-react";
 
 import { CARD_STATUSES, CARD_STATUS_LABEL } from "@/constants/card";
 import type { Card, CardStatus, TodoItem } from "@/types/project";
 
 import { AiTaskPanel } from "./ai-task-panel";
-import { CardTaskLogPanel } from "./card-task-log-panel";
 import "./card-detail-panel.css";
 
 type CardPatch = Partial<
@@ -39,6 +38,11 @@ export function CardDetailPanel({
   const [newCriterion, setNewCriterion] = useState("");
   const [criteriaOpen, setCriteriaOpen] = useState(false);
   const [todosOpen, setTodosOpen] = useState(false);
+  const [docsOpen, setDocsOpen] = useState(false);
+  const [openDocPath, setOpenDocPath] = useState<string | null>(null);
+  const [docContents, setDocContents] = useState<
+    Record<string, { text: string; truncated: boolean } | "loading" | "error">
+  >({});
 
   if (!card) {
     return (
@@ -65,6 +69,34 @@ export function CardDetailPanel({
   function handleRemoveCriterion(index: number) {
     if (!card) return;
     onUpdateCard({ completionCriteria: card.completionCriteria.filter((_, i) => i !== index) });
+  }
+
+  function docFileName(docPath: string) {
+    return docPath.split(/[\\/]/).pop() ?? docPath;
+  }
+
+  function handleToggleDoc(docPath: string) {
+    if (openDocPath === docPath) {
+      setOpenDocPath(null);
+      return;
+    }
+    setOpenDocPath(docPath);
+    if (docContents[docPath]) return;
+
+    setDocContents((prev) => ({ ...prev, [docPath]: "loading" }));
+    fetch(`/api/bridge/projects/${projectId}/docs/content?path=${encodeURIComponent(docPath)}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (!data || data.error) {
+          setDocContents((prev) => ({ ...prev, [docPath]: "error" }));
+          return;
+        }
+        setDocContents((prev) => ({
+          ...prev,
+          [docPath]: { text: data.text, truncated: Boolean(data.truncated) },
+        }));
+      })
+      .catch(() => setDocContents((prev) => ({ ...prev, [docPath]: "error" })));
   }
 
   return (
@@ -222,6 +254,72 @@ export function CardDetailPanel({
       <hr className="tf-cdDivider" />
 
       <div className="tf-cdField">
+        <button
+          type="button"
+          className="tf-cdAccordionHead"
+          onClick={() => setDocsOpen((open) => !open)}
+          aria-expanded={docsOpen}
+        >
+          {docsOpen ? (
+            <ChevronDownIcon className="size-3.5" />
+          ) : (
+            <ChevronRightIcon className="size-3.5" />
+          )}
+          <span className="tf-cdLabel">관련 문서 ({card.relatedDocPaths.length})</span>
+        </button>
+        {docsOpen && (
+          card.relatedDocPaths.length === 0 ? (
+            <p className="tf-cdEmptyNote">연결된 문서가 없습니다.</p>
+          ) : (
+            <div className="tf-cdDocList">
+              {card.relatedDocPaths.map((docPath) => {
+                const content = docContents[docPath];
+                const isOpen = openDocPath === docPath;
+                return (
+                  <div key={docPath} className="tf-cdDocItem">
+                    <button
+                      type="button"
+                      className="tf-cdDocBtn"
+                      onClick={() => handleToggleDoc(docPath)}
+                      aria-expanded={isOpen}
+                    >
+                      {isOpen ? (
+                        <ChevronDownIcon className="size-3" />
+                      ) : (
+                        <ChevronRightIcon className="size-3" />
+                      )}
+                      <FileTextIcon className="size-3.5" />
+                      <span className="tf-cdDocName" title={docPath}>
+                        {docFileName(docPath)}
+                      </span>
+                    </button>
+                    {isOpen && (
+                      <div className="tf-cdDocPreview">
+                        {content === "loading" && "불러오는 중..."}
+                        {content === "error" && (
+                          <span className="tf-cdAiDiffError">문서를 불러오지 못했습니다.</span>
+                        )}
+                        {content && content !== "loading" && content !== "error" && (
+                          <>
+                            {content.text}
+                            {content.truncated && (
+                              <p className="tf-cdDocTruncated">(내용이 길어 일부만 표시됩니다)</p>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )
+        )}
+      </div>
+
+      <hr className="tf-cdDivider" />
+
+      <div className="tf-cdField">
         <span className="tf-cdLabel">회고</span>
         <textarea
           className="tf-cdTextarea"
@@ -232,7 +330,7 @@ export function CardDetailPanel({
       </div>
 
       <AiTaskPanel
-        key={card.id}
+        key={`ai-task-${card.id}`}
         projectId={projectId}
         cardId={card.id}
         cardTitle={card.title}
@@ -241,10 +339,6 @@ export function CardDetailPanel({
         projectCardCount={projectCardCount}
         onUpdateCard={(patch) => onUpdateCard(patch)}
       />
-
-      <hr className="tf-cdDivider" />
-
-      <CardTaskLogPanel key={card.id} projectId={projectId} cardId={card.id} />
     </div>
   );
 }

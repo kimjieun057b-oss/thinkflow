@@ -136,6 +136,21 @@
   text-align: center;
   display: block;
 }
+.tf-guideNavLink {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px;
+  border-radius: 8px;
+  color: #837f99;
+  font-size: 11px;
+  text-decoration: none;
+}
+.tf-guideNavLink:hover {
+  background: var(--tf-lav-soft);
+  color: var(--tf-lav-ink);
+}
+
 .tf-local {
   margin-top: auto;
   border-top: 1px solid var(--tf-line);

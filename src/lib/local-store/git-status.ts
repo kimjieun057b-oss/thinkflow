@@ -38,10 +38,32 @@ export async function initGitRepo(rootPath: string): Promise<void> {
  * 지정한 파일만 커밋한다 — Gate 1에서 승인하려는 파일과 겹치는 커밋 안 된 변경을
  * 사용자가 "지금 커밋하기"를 눌렀을 때 떼어내기 위한 것이다. 사용자 요청 없이 호출하지 않는다.
  */
-export async function commitFiles(rootPath: string, files: string[]): Promise<void> {
+export async function commitFiles(
+  rootPath: string,
+  files: string[],
+  message = "WIP: AI 작업 전 커밋",
+): Promise<void> {
   if (files.length === 0) return;
   await execFileAsync("git", ["add", "--", ...files], { cwd: rootPath });
-  await execFileAsync("git", ["commit", "-m", "WIP: AI 작업 전 커밋"], { cwd: rootPath });
+  await execFileAsync("git", ["commit", "-m", message], { cwd: rootPath });
+}
+
+/** Gate 4에서 커밋한 뒤, push 승인(Gate 5)을 물어볼지 판단하는 데 쓴다 — 원격이 없으면 push할 수 없다. */
+export async function hasRemote(rootPath: string, name = "origin"): Promise<boolean> {
+  try {
+    await execFileAsync("git", ["remote", "get-url", name], { cwd: rootPath });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 현재 체크아웃된 브랜치를 `origin`으로 push한다(업스트림이 없으면 설정까지 같이 한다).
+ * 사용자가 Gate 5에서 명시적으로 승인했을 때만 호출한다 — 자동으로 push하지 않는다.
+ */
+export async function pushCurrentBranch(rootPath: string): Promise<void> {
+  await execFileAsync("git", ["push", "-u", "origin", "HEAD"], { cwd: rootPath });
 }
 
 const MAX_DIFF_CHARS = 20_000;

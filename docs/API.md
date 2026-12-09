@@ -199,6 +199,8 @@ UI가 직접 호출하는 로컬 API. PRD 9.1 F-01~F-04 대응. Next.js Route Ha
 
 Stage 1에서는 `docs/` 폴더 자체는 프로젝트 생성 시 함께 만들지만(향후 RAG 색인 대상), 목록·검색 API는 아직 없다.
 
+- `GET /api/bridge/projects/[id]/docs/content?path=<relativePath>` — 구현. 위 목록·검색(Stage 3)과는 별개로, 카드의 `relatedDocPaths`에 이미 저장된 특정 문서 하나의 텍스트를 읽기 전용으로 반환한다(카드 상세 패널의 "관련 문서" 미리보기용). `docs/` 하위 경로만 허용하며, 폴더 전체를 탐색·검색하지 않는다.
+
 ### 4.5 Claude Code 실행 + 개발 자동화 파이프라인 — 구현 (Stage 2 + Stage 4 Gate 1~3)
 
 | Method | Endpoint                                                          | 기능                                                                                  | 상태 |

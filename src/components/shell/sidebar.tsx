@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { BookOpenIcon } from "lucide-react";
 
 import type { ProjectMeta } from "@/types/project";
 import { cn } from "@/lib/utils";
@@ -64,6 +65,11 @@ export function AppSidebar({
       </div>
 
       <ProjectScanDialog open={importOpen} onOpenChange={setImportOpen} />
+
+      <Link href="/guide" className="tf-guideNavLink">
+        <BookOpenIcon className="size-3.5" />
+        사용자 가이드
+      </Link>
 
       <div className="tf-local">
         <span className="tf-dot" />

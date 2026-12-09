@@ -22,6 +22,7 @@ import { CreateCardDialog } from "./create-card-dialog";
 import { DesignExplorer } from "./design-explorer";
 import { ImportDocDialog, type ImportDocStatus } from "./import-doc-dialog";
 import { ProjectCanvas, type FocusRequest } from "./project-canvas";
+import { ProjectTaskLogButton } from "./project-task-log-button";
 import type { Card, CardConnection, ProjectMeta } from "@/types/project";
 
 async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
@@ -236,9 +237,19 @@ export function WorkspaceShell({
   }, [cards, connections, project.id]);
 
   const handleImportCards = useCallback((imported: Card[], importedConnections: CardConnection[]) => {
-    setCards((prev) => [...prev, ...imported]);
+    // 같은 결과가 실수로 두 번 반영되는 경우(응답이 늦게 두 번 오는 등)를 대비해 id 기준으로
+    // 걸러낸다 — 이미 들어있는 id는 다시 추가하지 않는다(React key 중복/카드 중복 방지).
+    setCards((prev) => {
+      const existingIds = new Set(prev.map((card) => card.id));
+      const newOnes = imported.filter((card) => !existingIds.has(card.id));
+      return newOnes.length > 0 ? [...prev, ...newOnes] : prev;
+    });
     if (importedConnections.length > 0) {
-      setConnections((prev) => [...prev, ...importedConnections]);
+      setConnections((prev) => {
+        const existingIds = new Set(prev.map((conn) => conn.id));
+        const newOnes = importedConnections.filter((conn) => !existingIds.has(conn.id));
+        return newOnes.length > 0 ? [...prev, ...newOnes] : prev;
+      });
       toast.success(`${imported.length}개 카드와 연결 ${importedConnections.length}개를 추가했습니다.`);
     } else {
       toast.success(`${imported.length}개 카드를 추가했습니다.`);
@@ -265,6 +276,7 @@ export function WorkspaceShell({
       title={`${project.name} 설계`}
       topbarAction={
         <div className="flex items-center gap-2">
+          <ProjectTaskLogButton projectId={project.id} cards={cards} onSelectCard={handleFocusCard} />
           <button type="button" className="tf-btn" onClick={() => void handleAutoLayout()}>
             <NetworkIcon className="size-3.5" />
             자동 정렬

@@ -215,6 +215,64 @@
   text-decoration: line-through;
 }
 
+.tf-cdEmptyNote {
+  font-size: 11px;
+  color: var(--tf-muted);
+  margin: 2px 0 0;
+}
+
+.tf-cdDocList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tf-cdDocItem {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tf-cdDocBtn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--tf-line);
+  background: var(--tf-white);
+  color: var(--tf-ink);
+  border-radius: 7px;
+  padding: 6px 9px;
+  font-size: 10px;
+  cursor: pointer;
+  text-align: left;
+}
+.tf-cdDocBtn:hover {
+  border-color: var(--tf-lav);
+  background: var(--tf-lav-soft);
+}
+.tf-cdDocName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tf-cdDocPreview {
+  max-height: 220px;
+  overflow: auto;
+  border-radius: 7px;
+  background: #f9f9fc;
+  padding: 8px 9px;
+  font-size: 10px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #4a4a5c;
+}
+.tf-cdDocTruncated {
+  margin: 8px 0 0;
+  font-size: 9px;
+  color: var(--tf-muted);
+}
+
 .tf-cdAi {
   display: flex;
   flex-direction: column;
@@ -301,51 +359,4 @@
 }
 .tf-cdAiDiffError {
   color: #9a3a44;
-}
-
-.tf-cdLogList {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.tf-cdLogRow {
-  border: 1px solid var(--tf-line);
-  border-radius: 7px;
-  overflow: hidden;
-}
-.tf-cdLogRowHead {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  border: 0;
-  background: transparent;
-  padding: 7px 8px;
-  cursor: pointer;
-  color: #a6a6ba;
-  font-size: 10px;
-}
-.tf-cdLogRowHead:hover {
-  background: #f9f9fc;
-}
-.tf-cdLogKind {
-  font-weight: 800;
-  color: var(--tf-ink);
-}
-.tf-cdLogPhase {
-  color: var(--tf-muted);
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-.tf-cdLogTime {
-  margin-left: auto;
-  flex-shrink: 0;
-  color: #a6a6ba;
-}
-.tf-cdLogDetail {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 0 9px 9px;
-  font-size: 10px;
 }
