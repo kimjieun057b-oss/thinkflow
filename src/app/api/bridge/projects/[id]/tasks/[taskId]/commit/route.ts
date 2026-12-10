@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { commitFiles, hasRemote } from "@/lib/local-store/git-status";
+import { checkGitStatus, commitFiles, hasRemote } from "@/lib/local-store/git-status";
 import { getProjectRootPath } from "@/lib/local-store/project-data";
 import { approveCommit, getTask } from "@/lib/local-store/task-store";
 
@@ -25,14 +25,20 @@ export async function POST(request: Request, { params }: Context) {
     return NextResponse.json({ error: "지금은 커밋할 수 없습니다." }, { status: 409 });
   }
 
-  const files = task.allowedPaths ?? [];
-  if (files.length === 0) {
-    return NextResponse.json({ error: "커밋할 변경 파일이 없습니다." }, { status: 400 });
-  }
-
   const rootPath = await getProjectRootPath(id);
   if (!rootPath) {
     return NextResponse.json({ error: "프로젝트를 찾을 수 없습니다." }, { status: 404 });
+  }
+
+  // allowedPaths가 비어 있으면 범위 제한 없이 실행된 작업이다(Gate 1에서 파일 목록을
+  // 지정하지 않고 승인한 경우) — 이때는 실제로 git에 남은 변경 파일 전부를 커밋 대상으로 본다.
+  let files = task.allowedPaths ?? [];
+  if (files.length === 0) {
+    const status = await checkGitStatus(rootPath);
+    files = status.changedFiles;
+  }
+  if (files.length === 0) {
+    return NextResponse.json({ error: "커밋할 변경 파일이 없습니다." }, { status: 400 });
   }
 
   try {

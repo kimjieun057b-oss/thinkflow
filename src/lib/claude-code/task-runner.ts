@@ -1,5 +1,6 @@
 import { buildDiffSummary } from "@/lib/local-store/git-status";
 import { getCard, getProjectRootPath } from "@/lib/local-store/project-data";
+import { enqueueProjectTask } from "@/lib/local-store/project-queue";
 import {
   completeTask,
   createTask,
@@ -208,8 +209,21 @@ export async function runCardTask(
     pendingCardLocks.delete(lockKey);
   }
   if (!task) return null;
+  const createdTask = task;
 
-  void executeInBackground(projectId, task.id, rootPath, task.prompt, kind, options?.allowedPaths);
+  // 같은 프로젝트 루트를 대상으로 하는 다른 CLI/테스트 실행과 겹치지 않도록 프로젝트별
+  // 큐에 넣는다 — 실제 실행은 앞선 작업이 끝난 뒤 시작되고, Task는 이미 "running"으로
+  // 생성되어 사용자에게 바로 보인다.
+  void enqueueProjectTask(rootPath, () =>
+    executeInBackground(
+      projectId,
+      createdTask.id,
+      rootPath,
+      createdTask.prompt,
+      kind,
+      options?.allowedPaths,
+    ),
+  );
 
   return task;
 }

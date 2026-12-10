@@ -4,6 +4,7 @@ import type { TestCommand } from "@/types/project";
 import type { Task } from "@/types/task";
 
 import { getProjectRootPath } from "./project-data";
+import { enqueueProjectTask } from "./project-queue";
 import { completeTesting, startTesting } from "./task-store";
 
 const MAX_OUTPUT_CHARS = 20_000;
@@ -74,14 +75,16 @@ export async function runProjectTestTask(
   const started = await startTesting(projectId, taskId, testCommand.command);
   if (!started) return null;
 
-  void (async () => {
+  // 같은 프로젝트 루트에서 다른 카드의 plan/execute(파일 수정)가 진행 중이면 그게 끝난
+  // 뒤에 테스트를 돌린다 — 수정 중인 파일을 테스트가 섞어서 읽는 것을 막는다.
+  void enqueueProjectTask(rootPath, async () => {
     const result = await runCommand(rootPath, testCommand.command, testCommand.timeoutMs);
     await completeTesting(projectId, taskId, {
       exitCode: result.exitCode ?? -1,
       stdout: result.stdout,
       stderr: result.stderr,
     });
-  })();
+  });
 
   return started;
 }

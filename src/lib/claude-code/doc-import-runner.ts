@@ -1,4 +1,5 @@
 import { getProjectRootPath } from "@/lib/local-store/project-data";
+import { enqueueProjectTask } from "@/lib/local-store/project-queue";
 import { completeTask, createTask } from "@/lib/local-store/task-store";
 import { docAnalysisResultSchema } from "@/lib/validations/card-proposal";
 import type { Task } from "@/types/task";
@@ -88,7 +89,9 @@ export async function runDocImportTask(
   const task = await createTask(projectId, { cardId: null, kind: "import_cards", prompt });
   if (!task) return null;
 
-  void executeInBackground(projectId, task.id, rootPath, prompt);
+  // 같은 프로젝트 루트에서 진행 중인 다른 카드의 plan/execute나 테스트 실행과 겹치지
+  // 않도록 프로젝트별 큐에 넣는다.
+  void enqueueProjectTask(rootPath, () => executeInBackground(projectId, task.id, rootPath, prompt));
 
   return task;
 }

@@ -68,6 +68,12 @@ export function AiTaskPanel({
   const [gitStatus, setGitStatus] = useState<{ taskId: string; status: GitStatusResult } | null>(
     null,
   );
+  // Gate 4: allowedPaths 없이(범위 제한 없이) 승인된 작업은 커밋 대상 파일을 서버가 실제
+  // git 변경 목록으로 대신 정하므로, 미리보기도 같은 목록을 보여주기 위해 따로 조회한다.
+  const [commitFilesFallback, setCommitFilesFallback] = useState<{
+    taskId: string;
+    files: string[];
+  } | null>(null);
   const [gitWarningAck, setGitWarningAck] = useState(false);
   // Gate 1에서 승인/거부 대신 직접 입력해 다시 요청할 내용.
   const [feedbackText, setFeedbackText] = useState("");
@@ -112,6 +118,29 @@ export function AiTaskPanel({
       cancelled = true;
     };
   }, [planTask?.id, planTask?.phase, projectId]);
+
+  // Gate 4 승인 대기로 들어왔는데 allowedPaths가 비어 있으면(범위 제한 없이 실행된 작업),
+  // 실제로 커밋될 파일이 무엇인지 미리 보여주기 위해 git 상태를 조회한다.
+  useEffect(() => {
+    const taskId = executeTask?.id;
+    const phase = executeTask?.phase;
+    if (!taskId || phase !== "awaiting_commit_approval") return;
+    if ((executeTask?.allowedPaths?.length ?? 0) > 0) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { status } = await requestJson<{ status: GitStatusResult }>(
+          `/api/bridge/projects/${projectId}/git-status`,
+        );
+        if (!cancelled) setCommitFilesFallback({ taskId, files: status.changedFiles });
+      } catch {
+        // 조회 실패해도 "변경 파일 정보 없음"으로 보일 뿐, 승인 자체를 막지 않는다.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [executeTask?.id, executeTask?.phase, executeTask?.allowedPaths, projectId]);
 
   // Gate 2 승인 대기로 들어오면, 고를 수 있는 테스트 명령 목록(프로젝트 설정)을 조회한다.
   useEffect(() => {
@@ -163,7 +192,11 @@ export function AiTaskPanel({
     executeTask && commitDraft?.taskId === executeTask.id
       ? commitDraft.text
       : (() => {
-          const files = executeTask?.allowedPaths ?? [];
+          const files = executeTask?.allowedPaths?.length
+            ? executeTask.allowedPaths
+            : commitFilesFallback && commitFilesFallback.taskId === executeTask?.id
+              ? commitFilesFallback.files
+              : [];
           const fileList = files.length
             ? files.map((f) => `- ${f}`).join("\n")
             : "- (변경 파일 정보 없음)";
