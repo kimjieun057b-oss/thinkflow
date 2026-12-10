@@ -76,6 +76,8 @@ export function AiTaskPanel({
     null,
   );
   const [selectedCommandId, setSelectedCommandId] = useState<string | null>(null);
+  // Gate 2: 허용 목록 실행 대신 사용자가 직접 실행해본 결과를 기록할 때 쓰는 명령 입력값.
+  const [manualTestCommand, setManualTestCommand] = useState("");
   // Gate 3(카드 반영) 선택값. null이면 테스트 결과 기준 기본 제안값을 보여준다.
   const [cardStatusChoice, setCardStatusChoice] = useState<CardStatus | null>(null);
   // Gate 4(커밋 승인) 편집용 임시 입력값. taskId를 같이 들고 있어서, 다른 execute Task로
@@ -409,6 +411,25 @@ export function AiTaskPanel({
     }
   }
 
+  /**
+   * Gate 2: ThinkFlow가 대신 돌리는 대신, 사용자가 자기 터미널에서 직접 실행해본 결과를
+   * 그대로 기록한다(명령 자체는 실행하지 않음 — 그래서 허용 목록 밖의 명령도 쓸 수 있다).
+   */
+  async function handleRecordManualTestResult(passed: boolean) {
+    if (!executeTask || !manualTestCommand.trim()) return;
+    setError(null);
+    try {
+      const { task } = await requestJson<{ task: Task }>(
+        `/api/bridge/projects/${projectId}/tasks/${executeTask.id}/manual-test-result`,
+        { method: "POST", body: JSON.stringify({ command: manualTestCommand.trim(), passed }) },
+      );
+      setExecuteTask(task);
+      setManualTestCommand("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "결과 기록에 실패했습니다.");
+    }
+  }
+
   /** Gate 3 마감: status를 주면 카드에 반영(onUpdateCard)한 뒤, Task를 "done"으로 닫는다. */
   async function handleFinalize(status: CardStatus | null) {
     if (!executeTask) return;
@@ -663,6 +684,36 @@ export function AiTaskPanel({
               disabled={!selectedCommandId}
             >
               테스트 실행
+            </button>
+          </div>
+
+          <hr className="tf-cdDivider" />
+          <p className="tf-cdAiNote">
+            또는, 직접 터미널에서 실행해본 결과만 기록할 수 있습니다(허용 목록에 없는 명령도
+            가능 — 실제로 실행하지는 않고 결과만 남깁니다).
+          </p>
+          <input
+            className="tf-cdInput"
+            placeholder="직접 실행한 명령 (예: npm run build)"
+            value={manualTestCommand}
+            onChange={(e) => setManualTestCommand(e.target.value)}
+          />
+          <div className="tf-cdAiGateActions">
+            <button
+              type="button"
+              className="tf-btn tf-btnDark"
+              onClick={() => handleRecordManualTestResult(true)}
+              disabled={!manualTestCommand.trim()}
+            >
+              통과로 기록
+            </button>
+            <button
+              type="button"
+              className="tf-btn"
+              onClick={() => handleRecordManualTestResult(false)}
+              disabled={!manualTestCommand.trim()}
+            >
+              실패로 기록
             </button>
           </div>
         </div>

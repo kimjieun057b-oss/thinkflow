@@ -260,6 +260,41 @@ export async function completeTesting(
 }
 
 /**
+ * Gate 2: 허용 목록 명령을 ThinkFlow가 대신 돌리는 대신, 사용자가 자기 터미널에서 직접
+ * 실행해보고 그 결과만 기록하고 싶을 때 쓴다(허용 목록 실행과 달리 임의 명령 문자열을
+ * 그대로 저장하지만, 실제로 실행하지는 않으므로 임의 셸 실행 위험은 없다). "testing" 단계를
+ * 거치지 않고 바로 Gate 3(결과 승인 대기)로 올린다.
+ */
+export async function recordManualTestResult(
+  projectId: string,
+  taskId: string,
+  input: { command: string; passed: boolean; note?: string },
+): Promise<Task | null> {
+  const entry = await getRegistryEntry(projectId);
+  if (!entry) return null;
+
+  const tasks = await readTasks(entry.rootPath);
+  const idx = tasks.findIndex((t) => t.id === taskId);
+  if (idx === -1) return null;
+  if (tasks[idx].phase !== "awaiting_test_approval") return tasks[idx];
+
+  const note =
+    input.note?.trim() ||
+    (input.passed ? "사용자가 직접 실행해 통과를 확인했습니다." : "사용자가 직접 실행해 실패를 확인했습니다.");
+
+  const updated: Task = {
+    ...tasks[idx],
+    phase: "awaiting_result_approval",
+    testCommand: `(수동 확인) ${input.command}`,
+    testResult: { exitCode: input.passed ? 0 : 1, stdout: note, stderr: "" },
+    updatedAt: now(),
+  };
+  tasks[idx] = updated;
+  await writeTasks(entry.rootPath, tasks);
+  return updated;
+}
+
+/**
  * Gate 3 종료: 사용자가 결과를 확인하고(카드에 반영했든 건너뛰었든) 다음 단계로 넘어간다.
  * 카드 상태 반영 자체는 여기서 하지 않는다 — 클라이언트가 기존 카드 수정 경로(onUpdateCard)로
  * 직접 처리하고, 이 함수는 그 뒤 Task의 진행 상태만 전환한다.
