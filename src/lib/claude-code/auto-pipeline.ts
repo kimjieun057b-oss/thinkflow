@@ -9,13 +9,14 @@ import {
   resolveCardCommitFiles,
 } from "@/lib/local-store/git-status";
 import { getCard, getProject, getProjectRootPath, updateCard } from "@/lib/local-store/project-data";
-import { runProjectTestTask } from "@/lib/local-store/run-tests";
+import { runProjectTestSuiteTask } from "@/lib/local-store/run-tests";
 import {
   approveCommit,
   approvePlanFiles,
   approvePush,
   completeTask,
   createTask,
+  disableAutoRun,
   finalizeTask,
 } from "@/lib/local-store/task-store";
 import type { Card } from "@/types/project";
@@ -23,8 +24,10 @@ import type { Task } from "@/types/task";
 
 /**
  * Gate 1(계획) 승인 직후, autoRun이면 사람의 "계획 승인" 클릭 없이 바로 다음 단계로
- * 넘어간다. plan이 파일 범위를 하나도 못 뽑았으면(안전하게 제한할 수 없음) 자동 진행을
- * 멈추고 사람이 직접 확인하게 둔다.
+ * 넘어간다. plan이 파일 범위를 하나도 못 뽑았거나 겹침 커밋이 실패하면(안전하게 자동으로
+ * 넘길 수 없음), `autoRun`을 꺼서 awaiting_plan_approval의 기존 수동 승인 화면이 보이게
+ * 하고 사람이 직접 확인하게 둔다 — autoRun이 켜진 채로 방치하면 그 수동 화면 자체가
+ * `!task.autoRun` 조건 때문에 렌더링되지 않아, 아무 버튼도 없이 멈춰버린다.
  *
  * 반환값: 승인에 성공해 "applying"으로 넘어갔으면 그 Task, 아니면 null(수동 대기로 둠).
  */
@@ -38,6 +41,7 @@ export async function autoApprovePlan(
   }
   const candidatePaths = task.allowedPaths ?? [];
   if (candidatePaths.length === 0) {
+    await disableAutoRun(projectId, task.id);
     return null;
   }
 
@@ -50,6 +54,7 @@ export async function autoApprovePlan(
       await commitFiles(rootPath, overlap, "WIP: AI 작업 전 커밋(자동 진행)");
     } catch {
       // 커밋 실패 시 겹침이 그대로 남아 있으므로 자동 승인을 진행하지 않고 사람이 보게 둔다.
+      await disableAutoRun(projectId, task.id);
       return null;
     }
   }
@@ -58,19 +63,27 @@ export async function autoApprovePlan(
 }
 
 /**
- * Gate 2(테스트) 자동 실행. 프로젝트에 등록된 테스트 명령 중 첫 번째만 사용한다 — 여러 개를
- * 순차 실행하는 것은 지금 Task 모델(한 Task당 테스트 1회)에 맞지 않아 범위를 좁혔다.
- * 등록된 테스트 명령이 없으면 "완료"를 자동으로 확정할 방법이 없으므로 진행하지 않는다
- * (검증 우선 원칙) — awaiting_test_approval에 남아 사람이 직접 고르게 둔다.
+ * Gate 2(테스트) 자동 실행. 프로젝트에 등록된 테스트 명령 전부를 등록된 순서대로 돌린다 —
+ * 예를 들어 "린트" 다음에 "단위 테스트"를 등록해뒀다면 둘 다 통과해야 성공으로 본다(검증
+ * 계층을 여러 개 묶는 것 — HARNESS_GUIDE.md A.2). 사람 승인은 Gate 1(계획 승인) 한 번뿐이고,
+ * 이후 여러 계층을 자동으로 순차 실행하는 것은 그 승인 범위 안의 일이지 추가 승인이 아니다.
+ * 한 계층이라도 실패하면 뒤 계층은 돌리지 않고 그 실패 결과 그대로 사람에게 보여준다(아래
+ * onAutoTestSettled). 등록된 테스트 명령이 없으면 "완료"를 자동으로 확정할 방법이 없으므로
+ * 진행하지 않는다(검증 우선 원칙) — `autoRun`을 꺼서 awaiting_test_approval의 기존 수동
+ * 테스트 선택 화면이 보이게 하고 사람이 직접 고르게 둔다(안 끄면 그 화면도 `!task.autoRun`
+ * 조건 때문에 안 보여서 아무 버튼 없이 멈춘다).
  */
 export async function autoRunTest(projectId: string, task: Task): Promise<void> {
   if (!task.autoRun || task.kind !== "execute" || task.phase !== "awaiting_test_approval") return;
 
   const project = await getProject(projectId);
-  const testCommand = project?.testCommands?.[0];
-  if (!testCommand) return;
+  const testCommands = project?.testCommands ?? [];
+  if (testCommands.length === 0) {
+    await disableAutoRun(projectId, task.id);
+    return;
+  }
 
-  await runProjectTestTask(projectId, task.id, testCommand, (settled) =>
+  await runProjectTestSuiteTask(projectId, task.id, testCommands, (settled) =>
     onAutoTestSettled(projectId, settled),
   );
 }
@@ -106,6 +119,13 @@ async function onAutoTestSettled(projectId: string, task: Task): Promise<void> {
   }
 }
 
+/**
+ * 아래 세 "멈추는" 지점(커밋할 파일 없음/커밋 실패/push 실패) 모두, Task는 이미
+ * awaiting_commit_approval 또는 awaiting_push_approval에 있다 — 그 phase의 기존 수동 승인
+ * 화면(커밋/push 승인 또는 건너뛰기 버튼)이 그대로 쓸 수 있으므로, 새 화면을 만드는 대신
+ * `disableAutoRun`으로 그 화면이 보이게만 한다(안 끄면 `!task.autoRun` 조건 때문에 안 보여서
+ * 아무 버튼 없이 멈춘다).
+ */
 async function autoCommitAndPush(
   projectId: string,
   rootPath: string,
@@ -113,12 +133,16 @@ async function autoCommitAndPush(
   commitMessage: string,
 ): Promise<void> {
   const files = await resolveCardCommitFiles(rootPath, task.allowedPaths);
-  if (files.length === 0) return;
+  if (files.length === 0) {
+    await disableAutoRun(projectId, task.id);
+    return;
+  }
 
   try {
     await commitFiles(rootPath, files, commitMessage);
   } catch {
     // 커밋 실패 — Task는 awaiting_commit_approval에 남아 사람이 수동으로 처리하게 둔다.
+    await disableAutoRun(projectId, task.id);
     return;
   }
 
@@ -134,6 +158,7 @@ async function autoCommitAndPush(
   } catch {
     // push 실패(원격 거부, 네트워크 등) — Task는 awaiting_push_approval에 남아 사람이
     // 수동으로 재시도/건너뛰기를 선택하게 둔다. 자동으로 재시도하지 않는다.
+    await disableAutoRun(projectId, task.id);
   }
 }
 
@@ -144,9 +169,21 @@ function truncate(text: string): string {
 
 function buildRetrospectPrompt(card: Card, task: Task): string {
   const diff = task.diffSummary ? truncate(task.diffSummary) : "(diff 없음)";
-  const test = task.testResult
-    ? `종료 코드 ${task.testResult.exitCode}\nstdout:\n${truncate(task.testResult.stdout)}\nstderr:\n${truncate(task.testResult.stderr)}`
-    : "(테스트 결과 없음)";
+  // 검증 계층이 여러 개면(린트/타입체크/단위 테스트 등) 전부 나열한다 — 마지막 계층
+  // 결과만 보여주면 앞서 통과한 계층들이 회고에서 누락된다.
+  const test =
+    task.testRuns.length > 0
+      ? task.testRuns
+          .map(
+            (run, i) =>
+              `${i + 1}. ${run.label} (${run.command}) — 종료 코드 ${run.result.exitCode}${
+                run.result.exitCode !== 0 ? `\nstderr:\n${truncate(run.result.stderr)}` : ""
+              }`,
+          )
+          .join("\n")
+      : task.testResult
+        ? `종료 코드 ${task.testResult.exitCode}\nstdout:\n${truncate(task.testResult.stdout)}\nstderr:\n${truncate(task.testResult.stderr)}`
+        : "(테스트 결과 없음)";
 
   return `카드 "${card.title}" 작업이 테스트까지 통과해 자동으로 완료 처리됩니다. 아래 두 코드블록으로만 답하세요.
 
@@ -156,8 +193,7 @@ function buildRetrospectPrompt(card: Card, task: Task): string {
 변경 diff 요약:
 ${diff}
 
-테스트 명령: ${task.testCommand ?? "(없음)"}
-테스트 결과:
+검증 결과(${task.testRuns.length > 0 ? `${task.testRuns.length}개 계층` : task.testCommand ?? "(없음)"}):
 ${test}
 
 \`\`\`retrospective

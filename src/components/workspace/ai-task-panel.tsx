@@ -815,6 +815,15 @@ export function AiTaskPanel({
 
       {executeTask?.phase === "awaiting_result_approval" && executeTask.testResult && (
         <div className="tf-cdAiGate">
+          {executeTask.testRuns.length > 1 && (
+            <ul className="tf-cdAiNote">
+              {executeTask.testRuns.map((run, i) => (
+                <li key={`${run.command}-${i}`}>
+                  {run.result.exitCode === 0 ? "✓" : "✗"} {run.label} (종료 코드 {run.result.exitCode})
+                </li>
+              ))}
+            </ul>
+          )}
           <p
             className={
               executeTask.testResult.exitCode === 0 ? "tf-cdAiNote" : "tf-cdAiError"

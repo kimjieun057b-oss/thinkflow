@@ -87,6 +87,8 @@ export interface Task {
 
 **Gate 2 구현 완료 (2026-12-01).** execute(`applying`)가 성공하면 `git diff`(추적 파일) + 새로 생긴 파일 목록(`git-status.ts`의 `buildDiffSummary`)을 계산해 `phase: "awaiting_test_approval"`로 올린다. 화면에 diff를 보여주고, 프로젝트의 테스트 명령 허용 목록(9절)에서 하나를 고르게 한다. "테스트 실행"을 누르면 서버가 `commandId`로 allowlist를 다시 조회해(클라이언트가 보낸 명령 문자열을 신뢰하지 않음) 실제 명령을 찾고, `phase: "testing"`으로 전환 후 백그라운드에서 실행한다(`run-tests.ts`). 끝나면 종료 코드·stdout·stderr를 `testResult`에 기록하고 `phase: "awaiting_result_approval"`로 올린다.
 
+**Gate 2 자동 진행(autoRun) 다중 계층 확장 (2026-12-29).** 수동 Gate 2(위 설명)는 여전히 사용자가 명령 하나를 골라 한 번 돈다. 다만 `autoRun`(`Task.autoRun` — Gate 1에서 한 번만 승인하면 Gate 2~5까지 사람 개입 없이 체이닝되는 모드, `auto-pipeline.ts`)에서는 `autoRunTest`가 `project.testCommands[0]`만 쓰던 것을, **등록된 테스트 명령 전부를 등록 순서대로** 도는 `runProjectTestSuiteTask`(`run-tests.ts`)로 바꿨다. 예: "린트" 다음에 "단위 테스트"를 등록해뒀으면 autoRun은 둘 다 돌리고, 하나라도 실패하면(뒤 계층은 돌리지 않고) 그 실패로 Gate 3의 재시도/중단/수동반영 3분기로 넘어간다. 각 계층의 결과는 `Task.testRuns`(순서대로 누적)에 남고, `testCommand`/`testResult`는 그중 마지막(또는 실패한) 계층을 가리킨다 — 기존 단일 필드를 쓰는 화면(수동 Gate 2/3, 재시도)은 그대로 동작한다. 이 확장은 새 승인 단계를 추가하지 않는다 — 여러 계층 실행은 Gate 1 승인 범위 안의 일이다.
+
 **Gate 3 구현 완료 (2026-12-01).** 테스트 결과(성공/실패, stdout/stderr)와 diff를 같이 보여주고, 카드 상태 선택(기본값: 종료 코드 0이면 "완료" 제안, 아니면 "보류" 제안 — 사용자가 바꿀 수 있음)을 보여준다. "카드에 반영"을 누르면 **MCP 도구가 아니라, card-detail-panel이 이미 쓰고 있는 기존 카드 수정 경로(`onUpdateCard`)를 그대로 재사용**해서 카드 상태를 바꾸고, Task의 `phase`를 `"done"`으로 마감한다. "건너뛰기"는 카드는 그대로 두고 Task만 마감한다(나중에 사용자가 카드 패널에서 직접 상태를 바꿀 수 있음). 테스트 실패 시 재시도/중단/수동반영 3분기(10절)는 아직 없다 — 지금은 결과를 보여주고 사용자가 직접 판단해서 반영하거나 건너뛰는 것까지만 구현했다.
 
 ## 6. MCP 도구 역할 변경

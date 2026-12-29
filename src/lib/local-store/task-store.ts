@@ -6,14 +6,14 @@ import { filterPathsWithinRoot } from "@/lib/claude-code/plan-files";
 
 import { resolveTasksFile } from "./paths";
 import { getRegistryEntry } from "./registry";
-import type { Task, TaskKind, TaskTestResult } from "@/types/task";
+import type { Task, TaskKind, TaskTestResult, TaskTestRun } from "@/types/task";
 
 function now(): string {
   return new Date().toISOString();
 }
 
-// 4단계 필드(phase/allowedPaths/diffSummary/testCommand/testResult) 도입 전에 저장된
-// tasks.json 레코드를 읽을 때 누락된 필드를 안전한 기본값으로 채운다.
+// 4단계 필드(phase/allowedPaths/diffSummary/testCommand/testResult/testRuns) 도입 전에
+// 저장된 tasks.json 레코드를 읽을 때 누락된 필드를 안전한 기본값으로 채운다.
 function normalizeTask(task: Partial<Task>): Task {
   return {
     ...task,
@@ -22,6 +22,7 @@ function normalizeTask(task: Partial<Task>): Task {
     diffSummary: task.diffSummary ?? null,
     testCommand: task.testCommand ?? null,
     testResult: task.testResult ?? null,
+    testRuns: task.testRuns ?? [],
     commitMessage: task.commitMessage ?? null,
     pushed: task.pushed ?? false,
     autoRun: task.autoRun ?? false,
@@ -76,6 +77,7 @@ export async function createTask(
     diffSummary: null,
     testCommand: null,
     testResult: null,
+    testRuns: [],
     commitMessage: null,
     pushed: false,
     autoRun: input.autoRun ?? false,
@@ -216,7 +218,7 @@ export async function markAwaitingTestApproval(
   return updated;
 }
 
-/** Gate 2 승인: 선택한 테스트 명령으로 testing 단계에 들어간다. */
+/** Gate 2 승인: 선택한 테스트 명령으로 testing 단계에 들어간다(이번 suite의 testRuns 초기화). */
 export async function startTesting(
   projectId: string,
   taskId: string,
@@ -235,6 +237,7 @@ export async function startTesting(
     phase: "testing",
     testCommand,
     testResult: null,
+    testRuns: [],
     updatedAt: now(),
   };
   tasks[idx] = updated;
@@ -242,7 +245,36 @@ export async function startTesting(
   return updated;
 }
 
-/** testing 종료: 결과를 기록하고 Gate 3(카드 반영 승인) 대기 상태로 올린다. */
+/**
+ * testing 단계 중 검증 계층 하나(예: 린트)의 실행이 끝났을 때 누적 기록한다. phase는
+ * "testing"에 그대로 둔다 — 다음 계층이 이어서 실행될 수 있으므로 여기서는 Gate 3로
+ * 넘기지 않는다(그 전환은 completeTesting이 전체 suite가 끝났을 때 한 번만 한다).
+ */
+export async function recordTestRun(
+  projectId: string,
+  taskId: string,
+  run: TaskTestRun,
+): Promise<Task | null> {
+  const entry = await getRegistryEntry(projectId);
+  if (!entry) return null;
+
+  const tasks = await readTasks(entry.rootPath);
+  const idx = tasks.findIndex((t) => t.id === taskId);
+  if (idx === -1) return null;
+  if (tasks[idx].phase !== "testing") return tasks[idx];
+
+  const updated: Task = {
+    ...tasks[idx],
+    testCommand: run.command,
+    testRuns: [...tasks[idx].testRuns, run],
+    updatedAt: now(),
+  };
+  tasks[idx] = updated;
+  await writeTasks(entry.rootPath, tasks);
+  return updated;
+}
+
+/** testing 종료: 최종(전체 suite 중 마지막 또는 실패한) 결과를 기록하고 Gate 3(카드 반영 승인) 대기 상태로 올린다. */
 export async function completeTesting(
   projectId: string,
   taskId: string,
@@ -466,6 +498,7 @@ export async function recoverStaleTasksForRoot(rootPath: string): Promise<number
         phase: "awaiting_test_approval" as const,
         testCommand: null,
         testResult: null,
+        testRuns: [],
         updatedAt: now(),
       };
     }
@@ -476,6 +509,28 @@ export async function recoverStaleTasksForRoot(rootPath: string): Promise<number
     await writeTasks(rootPath, updated);
   }
   return recovered;
+}
+
+/**
+ * 자동 진행(autoRun) 파이프라인이 다음 단계로 스스로 넘어갈 수 없을 때(등록된 테스트 명령이
+ * 없음, git 커밋/push 실패 등) 호출한다. phase는 지금 멈춘 지점 그대로 두고 `autoRun`만
+ * false로 꺼서, 그 phase에 맞는 기존 수동 승인 화면(각 화면은 `!task.autoRun`일 때만
+ * 렌더링된다)이 자연스럽게 나타나게 한다 — autoRun Task 전용으로 별도 UI를 새로 만들지 않고
+ * "사람이 이어서 처리하는" 보통의 수동 흐름으로 넘기는 것.
+ */
+export async function disableAutoRun(projectId: string, taskId: string): Promise<Task | null> {
+  const entry = await getRegistryEntry(projectId);
+  if (!entry) return null;
+
+  const tasks = await readTasks(entry.rootPath);
+  const idx = tasks.findIndex((t) => t.id === taskId);
+  if (idx === -1) return null;
+  if (!tasks[idx].autoRun) return tasks[idx];
+
+  const updated: Task = { ...tasks[idx], autoRun: false, updatedAt: now() };
+  tasks[idx] = updated;
+  await writeTasks(entry.rootPath, tasks);
+  return updated;
 }
 
 export async function getTask(projectId: string, taskId: string): Promise<Task | null> {

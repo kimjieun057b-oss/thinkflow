@@ -23,6 +23,13 @@ export interface TaskTestResult {
   stderr: string;
 }
 
+/** Gate 2에서 실행된 검증 계층 하나(예: 린트, 타입체크, 단위 테스트)의 기록. */
+export interface TaskTestRun {
+  label: string;
+  command: string;
+  result: TaskTestResult;
+}
+
 /** 카드(또는 문서 1개)에 대해 Claude Code CLI를 한 번 호출한 기록. */
 export interface Task {
   id: string;
@@ -42,10 +49,18 @@ export interface Task {
   allowedPaths: string[] | null;
   /** applying 단계 완료 후 생성된 git diff 요약. */
   diffSummary: string | null;
-  /** Gate 2에서 선택된 테스트 명령. */
+  /** Gate 2에서 선택된 테스트 명령(여러 계층을 돌렸으면 마지막 — 실패했으면 그 실패한 계층). */
   testCommand: string | null;
-  /** testing 단계 실행 결과. */
+  /** testing 단계 실행 결과(여러 계층을 돌렸으면 마지막 — 실패했으면 그 실패한 계층 결과). */
   testResult: TaskTestResult | null;
+  /**
+   * 이번 testing 단계에서 실제로 돌린 검증 계층들의 누적 기록(순서대로). 등록된 테스트
+   * 명령이 여러 개면(린트/타입체크/단위 테스트 등) 전부 순서대로 여기 쌓인다 — 하나라도
+   * 실패하면 그 자리에서 멈추고 뒤 계층은 기록되지 않는다. 명령을 1개만 골라 돌렸거나
+   * (수동 Gate 2) 직접 실행 결과만 기록한 경우(수동 확인)는 비어 있을 수 있다 — 그때는
+   * testCommand/testResult 단일 값으로 화면에 표시한다.
+   */
+  testRuns: TaskTestRun[];
   /** Gate 4(커밋 승인)에서 승인되어 실제로 커밋에 쓰인 메시지. 건너뛰었거나 아직 미도달이면 null. */
   commitMessage: string | null;
   /** Gate 5(push 승인)에서 실제로 push했는지. 건너뛰었거나 아직 미도달이면 false. */
