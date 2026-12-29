@@ -4,6 +4,17 @@
   "env": {
     "BASH_DEFAULT_TIMEOUT_MS": "600000"
   },
+  "permissions": {
+    "deny": [
+      "Bash(rm -rf:*)",
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git reset --hard:*)",
+      "Bash(git clean -f:*)",
+      "Bash(git clean -fd:*)",
+      "Bash(git branch -D:*)"
+    ]
+  },
   "hooks": {
     "UserPromptSubmit": [
       {

@@ -59,16 +59,18 @@ Harness Engineering은 로드맵 4단계("개발 자동화")에서 본격적으�
 
 ### B.1 현재 상태 (as-is)
 
+> **갱신: 2026-12-29.** 아래는 실제 `.claude/` 내용을 다시 확인해 고친 것이다 — 이전 버전은 settings.json과 hooks가 "없음"이라고 적어뒀지만, 실제로는 이미 일부 만들어져 있었다(이 문서가 그 사이의 변경을 따라가지 못한 상태였음).
+
 | 구성 요소                         | 상태                                                                 |
 | ---------------------------------- | ------------------------------------------------------------------------ |
 | `CLAUDE.md`                        | 존재 — 핵심 원칙 요약 + rules 링크 (신규 방향으로 재작성됨)                |
 | `.claude/rules/*.md` (5개)          | 존재 — product-principles / ai-integration / data-and-transactions / local-bridge-security / must-follow-checklist |
 | `.claude/rules/legacy/*.md`        | 존재 — 이전 방향(Supabase 기반) 규칙 보관용                                |
-| `.claude/settings.json`            | 없음                                                                      |
-| Hooks (PreToolUse/PostToolUse 등)  | 없음                                                                      |
+| `.claude/settings.json`            | **존재(부분)** — `model`/`effortLevel` 고정, `BASH_DEFAULT_TIMEOUT_MS=600000`(10분), `permissions.deny`(2026-12-29 추가: `rm -rf`, `git push --force`/`-f`, `git reset --hard`, `git clean -f`/`-fd`, `git branch -D`)가 있다. Phase 2가 의도한 allow 목록(`npm run lint`, `git status`, `git diff` 등 읽기전용/안전 명령 자동승인)은 아직 없다. |
+| Hooks (PreToolUse/PostToolUse 등)  | **존재(부분)** — `UserPromptSubmit`(`.claude/hooks/prompt-analyzer.ps1`: 매 프롬프트 처리 전 요구사항 분석을 `.claude/reports/latest-requirements.md`에 쓰도록 강제하고, 직전 리포트 내용을 다음 프롬프트의 맥락으로 주입)과 `PermissionRequest`(`.claude/hooks/auto-approve-safe-tools.ps1`: `Edit`/`Write`/`MultiEdit`이 프로젝트 루트 안을 대상으로 할 때만 자동 승인) 2개가 등록돼 있다. Phase 4가 의도한 `PostToolUse`(lint/typecheck 자동 실행), `PreToolUse`(위험 경로 사전 차단), `Stop`(체크리스트 요약)은 아직 없다. |
 | 전용 서브에이전트/스킬              | 없음                                                                      |
 | 커스텀 슬래시 커맨드                | 없음                                                                      |
-| 테스트 러너                         | 없음 (0단계 기술 검증 PoC부터 vitest 도입 예정)                           |
+| 테스트 러너                         | 없음 — `package.json`에 `lint`(eslint) 스크립트만 있고 vitest/playwright는 설치돼 있지 않다(2026-12-29 확인). 0단계 기술 검증 PoC부터 vitest 도입 예정이라는 계획은 아직 실행되지 않았다. |
 | 로컬 브리지(Node.js)                | 존재 — 별도 프로세스가 아니라 Next.js Route Handler(`src/app/api/bridge/**`, Node.js 런타임)가 그 역할을 한다. 당초 "별도 Node 프로세스"를 가정했던 설계보다 단순화됨 |
 
 ### B.2 구축 순서
@@ -142,7 +144,7 @@ Harness Engineering은 로드맵 4단계("개발 자동화")에서 본격적으�
 
 ### B.3 바로 시작할 것 (우선순위)
 
-1. `.claude/settings.json` 최소 구성 (Phase 2)
+1. ~~`.claude/settings.json` 최소 구성 (Phase 2)~~ — deny 목록은 완료(2026-12-29). allow 목록(읽기전용/안전 명령 자동승인)은 아직 남음
 2. 0단계 기술 검증 PoC에 vitest 도입 (Phase 8)
 3. `PostToolUse` lint/typecheck 훅 (Phase 4)
 4. `/must-follow-check` 커맨드 (Phase 5)
