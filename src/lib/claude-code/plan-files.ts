@@ -13,6 +13,13 @@ export function extractPlannedFiles(resultText: string): string[] {
   return Array.from(new Set(lines));
 }
 
+/** 응답 중 ```lang ...``` 코드블록 하나를 정규식으로 추출한다(자유 텍스트 NLP 파싱 대신). */
+export function extractFencedBlock(resultText: string, lang: string): string | null {
+  const re = new RegExp("```" + lang + "\\s*\\n([\\s\\S]*?)```", "i");
+  const match = resultText.match(re);
+  return match ? match[1].trim() || null : null;
+}
+
 /** 추출/사용자 편집된 경로 목록에서 프로젝트 루트를 벗어나는 경로를 걸러낸다. */
 export function filterPathsWithinRoot(rootPath: string, candidates: string[]): string[] {
   const safe: string[] = [];

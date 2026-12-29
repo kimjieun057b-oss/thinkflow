@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   CheckCircle2Icon,
+  CloudUploadIcon,
   DownloadIcon,
   FileUpIcon,
   Loader2Icon,
@@ -256,6 +257,27 @@ export function WorkspaceShell({
     }
   }, []);
 
+  const [syncingPlanning, setSyncingPlanning] = useState(false);
+
+  const handleSyncPlanning = useCallback(async () => {
+    setSyncingPlanning(true);
+    try {
+      const result = await requestJson<{ synced: boolean; pushed?: boolean; message?: string }>(
+        `/api/bridge/projects/${project.id}/sync-planning`,
+        { method: "POST" },
+      );
+      if (!result.synced) {
+        toast.info(result.message ?? "동기화할 변경 사항이 없습니다.");
+      } else {
+        toast.success(result.pushed ? "기획 데이터를 커밋하고 push했습니다." : "기획 데이터를 커밋했습니다(원격 없음).");
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "기획 동기화에 실패했습니다.");
+    } finally {
+      setSyncingPlanning(false);
+    }
+  }, [project.id]);
+
   const handleClearAllCards = useCallback(async () => {
     try {
       await requestJson(`/api/bridge/projects/${project.id}/cards`, { method: "DELETE" });
@@ -306,6 +328,20 @@ export function WorkspaceShell({
                 : importStatus === "failed"
                   ? "분석 실패"
                   : "문서로 카드 생성"}
+          </button>
+          <button
+            type="button"
+            className="tf-btn"
+            onClick={() => void handleSyncPlanning()}
+            disabled={syncingPlanning}
+            title="project.json/cards.json/connections.json/docs 변경을 git으로 커밋·push합니다."
+          >
+            {syncingPlanning ? (
+              <Loader2Icon className="size-3.5 animate-spin" />
+            ) : (
+              <CloudUploadIcon className="size-3.5" />
+            )}
+            기획 동기화
           </button>
           <a className="tf-btn" href={`/api/bridge/projects/${project.id}/export`} download>
             <DownloadIcon className="size-3.5" />

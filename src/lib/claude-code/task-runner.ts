@@ -34,6 +34,7 @@ function lockKeyFor(projectId: string, cardId: string, kind: TaskKind): string {
   return kind === "execute" ? `${projectId}:${cardId}:execute` : `${projectId}:${cardId}`;
 }
 
+import { autoApprovePlan, autoRunTest } from "./auto-pipeline";
 import { MCP_SERVER_KEY, removeMcpConfig, writeMcpConfig } from "./mcp-config";
 import { extractPlannedFiles, filterPathsWithinRoot } from "./plan-files";
 import { removePermissionSettings, writePermissionSettings } from "./permission-settings";
@@ -153,6 +154,8 @@ export async function runCardTask(
     allowedPaths?: string[];
     previousFailure?: PreviousTestFailure;
     planFeedback?: PlanFeedback;
+    /** Gate 1에서 "완전 자동 진행"을 선택했는지. 재시도로 생기는 execute Task에도 전파한다. */
+    autoRun?: boolean;
   },
 ): Promise<Task | null> {
   const rootPath = await getProjectRootPath(projectId);
@@ -204,7 +207,13 @@ export async function runCardTask(
       options?.previousFailure,
       options?.planFeedback,
     );
-    task = await createTask(projectId, { cardId, kind, prompt, allowedPaths });
+    task = await createTask(projectId, {
+      cardId,
+      kind,
+      prompt,
+      allowedPaths,
+      autoRun: options?.autoRun,
+    });
   } finally {
     pendingCardLocks.delete(lockKey);
   }
@@ -217,6 +226,7 @@ export async function runCardTask(
   void enqueueProjectTask(rootPath, () =>
     executeInBackground(
       projectId,
+      cardId,
       createdTask.id,
       rootPath,
       createdTask.prompt,
@@ -241,6 +251,7 @@ function formatPermissionDenials(denials: PermissionDenial[]): string {
 
 async function executeInBackground(
   projectId: string,
+  cardId: string,
   taskId: string,
   rootPath: string,
   prompt: string,
@@ -288,13 +299,30 @@ async function executeInBackground(
     if (kind === "plan" && result.ok && result.resultText) {
       const candidates = extractPlannedFiles(result.resultText);
       const safePaths = filterPathsWithinRoot(rootPath, candidates);
-      await setPlanFileCandidates(projectId, taskId, safePaths);
+      const planTask = await setPlanFileCandidates(projectId, taskId, safePaths);
+      // 자동 진행: 승인 없이 바로 다음 단계(execute)로 넘어간다. 파일 범위를 하나도
+      // 못 뽑았으면 안전하게 자동 승인할 수 없어 사람이 보게 그냥 둔다(auto-pipeline.ts).
+      if (planTask) {
+        const approved = await autoApprovePlan(projectId, rootPath, planTask);
+        if (approved) {
+          void runCardTask(projectId, cardId, "execute", {
+            allowedPaths: approved.allowedPaths ?? safePaths,
+            autoRun: true,
+          });
+        }
+      }
     }
 
     // Gate 2: execute가 성공하면 diff를 계산해 테스트 실행 승인 대기 상태로 올린다.
     if (kind === "execute" && result.ok) {
       const diffSummary = await buildDiffSummary(rootPath);
-      await markAwaitingTestApproval(projectId, taskId, diffSummary);
+      const execTask = await markAwaitingTestApproval(projectId, taskId, diffSummary);
+      // 자동 진행: 등록된 테스트 명령으로 바로 실행한다(결과에 따라 이어지는 체인은
+      // auto-pipeline.ts의 onAutoTestSettled가 처리). 실패해도 여기서는 기다리지 않는다 —
+      // runProjectTestTask가 백그라운드 큐에서 완료될 때 체인이 이어진다.
+      if (execTask) {
+        void autoRunTest(projectId, execTask);
+      }
     }
   } catch (error) {
     await completeTask(projectId, taskId, {

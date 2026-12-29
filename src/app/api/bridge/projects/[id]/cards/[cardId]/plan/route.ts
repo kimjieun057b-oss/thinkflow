@@ -16,10 +16,12 @@ export async function POST(request: Request, { params }: Context) {
   const feedback = typeof body?.feedback === "string" ? body.feedback.trim() : "";
   const previousPlanText =
     typeof body?.previousPlanText === "string" ? body.previousPlanText : null;
+  const autoRun = body?.autoRun === true;
 
   try {
     const task = await runCardTask(id, cardId, "plan", {
       planFeedback: feedback ? { feedback, previousPlanText } : undefined,
+      autoRun,
     });
     if (!task) {
       return NextResponse.json(

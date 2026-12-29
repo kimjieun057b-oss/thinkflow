@@ -19,6 +19,8 @@ export async function POST(request: Request, { params }: Context) {
     ? body.allowedPaths.filter((p: unknown): p is string => typeof p === "string")
     : undefined;
 
+  const autoRun = body?.autoRun === true;
+
   const rawFailure = body?.previousFailure;
   const previousFailure =
     rawFailure &&
@@ -36,7 +38,7 @@ export async function POST(request: Request, { params }: Context) {
       : undefined;
 
   try {
-    const task = await runCardTask(id, cardId, "execute", { allowedPaths, previousFailure });
+    const task = await runCardTask(id, cardId, "execute", { allowedPaths, previousFailure, autoRun });
     if (!task) {
       return NextResponse.json(
         { error: "프로젝트 또는 카드를 찾을 수 없습니다." },

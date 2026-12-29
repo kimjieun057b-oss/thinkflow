@@ -4,6 +4,7 @@ export const TASK_KIND_LABEL: Record<TaskKind, string> = {
   plan: "계획 생성",
   execute: "실행",
   import_cards: "문서 가져오기",
+  retrospect: "회고 생성",
 };
 
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {

@@ -89,6 +89,27 @@ export function AiTaskPanel({
   // Gate 4(커밋 승인) 편집용 임시 입력값. taskId를 같이 들고 있어서, 다른 execute Task로
   // 넘어가면(allowedPaths가 바뀌었을 수 있어) 이전에 편집한 메시지를 쓰지 않는다.
   const [commitDraft, setCommitDraft] = useState<{ taskId: string; text: string } | null>(null);
+  // "완전 자동 진행" 체크박스. 등록된 테스트 명령이 하나도 없으면 "완료"를 검증할 방법이
+  // 없어 비활성화한다(검증 우선 원칙) — null이면 아직 조회 전이라 임시로 꺼둔다.
+  const [autoRun, setAutoRun] = useState(false);
+  const [autoRunAvailable, setAutoRunAvailable] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const { project } = await requestJson<{ project: ProjectMeta }>(
+          `/api/bridge/projects/${projectId}`,
+        );
+        if (!cancelled) setAutoRunAvailable(project.testCommands.length > 0);
+      } catch {
+        if (!cancelled) setAutoRunAvailable(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId]);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(
@@ -293,7 +314,7 @@ export function AiTaskPanel({
     try {
       const { task } = await requestJson<{ task: Task }>(
         `/api/bridge/projects/${projectId}/cards/${cardId}/plan`,
-        { method: "POST" },
+        { method: "POST", body: JSON.stringify({ autoRun: autoRunAvailable ? autoRun : false }) },
       );
       setPlanTask(task);
       setExecuteTask(null);
@@ -398,6 +419,7 @@ export function AiTaskPanel({
 
   async function handleExecute(
     previousFailure?: { command: string; exitCode: number; stdout: string; stderr: string },
+    autoRun?: boolean,
   ) {
     setError(null);
     setTestCommands(null);
@@ -408,7 +430,11 @@ export function AiTaskPanel({
         `/api/bridge/projects/${projectId}/cards/${cardId}/execute`,
         {
           method: "POST",
-          body: JSON.stringify({ allowedPaths: planTask?.allowedPaths ?? [], previousFailure }),
+          body: JSON.stringify({
+            allowedPaths: planTask?.allowedPaths ?? [],
+            previousFailure,
+            autoRun: autoRun ?? false,
+          }),
         },
       );
       setExecuteTask(task);
@@ -419,14 +445,18 @@ export function AiTaskPanel({
   }
 
   // Gate 3 "재시도": 직전 테스트 실패 로그를 그대로 넘겨 같은 파일 범위에서 다시 시도한다.
+  // autoRun이었던 작업이면 재시도 Task도 autoRun을 물려받아, 이번엔 성공 시 다시 자동으로 이어진다.
   function handleRetryExecute() {
     if (!executeTask?.testResult || !executeTask.testCommand) return;
-    void handleExecute({
-      command: executeTask.testCommand,
-      exitCode: executeTask.testResult.exitCode,
-      stdout: executeTask.testResult.stdout,
-      stderr: executeTask.testResult.stderr,
-    });
+    void handleExecute(
+      {
+        command: executeTask.testCommand,
+        exitCode: executeTask.testResult.exitCode,
+        stdout: executeTask.testResult.stdout,
+        stderr: executeTask.testResult.stderr,
+      },
+      executeTask.autoRun,
+    );
   }
 
   async function handleRunTest() {
@@ -555,9 +585,34 @@ export function AiTaskPanel({
         </button>
       </div>
 
+      <label
+        className="tf-cdAiNote"
+        style={{ display: "flex", alignItems: "center", gap: "4px", cursor: "pointer" }}
+        title={
+          autoRunAvailable === false
+            ? "등록된 테스트 명령이 없어 자동 진행을 켤 수 없습니다. 프로젝트 설정에서 테스트 명령을 먼저 등록하세요."
+            : "계획 승인부터 테스트·카드 반영·회고 작성·커밋·push까지 승인 없이 진행합니다. 테스트가 실패했을 때만 멈춥니다."
+        }
+      >
+        <input
+          type="checkbox"
+          checked={autoRun}
+          disabled={pipelineActive || !autoRunAvailable}
+          onChange={(e) => setAutoRun(e.target.checked)}
+        />
+        완전 자동 진행 (승인 없이 끝까지, 실패 시에만 멈춤)
+      </label>
+
       {planTask && <TaskResult task={planTask} runningLabel="계획 생성" />}
 
-      {planTask?.phase === "awaiting_plan_approval" && (
+      {planTask?.autoRun && isTaskActive(planTask) && (
+        <p className="tf-cdAiNote">자동 진행 중 — 현재 단계: {planTask.phase ?? planTask.status}</p>
+      )}
+      {executeTask?.autoRun && isTaskActive(executeTask) && executeTask.phase !== "awaiting_result_approval" && (
+        <p className="tf-cdAiNote">자동 진행 중 — 현재 단계: {executeTask.phase ?? executeTask.status}</p>
+      )}
+
+      {planTask?.phase === "awaiting_plan_approval" && !planTask.autoRun && (
         <div className="tf-cdAiGate">
           <p className="tf-cdAiNote">
             계획이 제안한 수정 대상 파일 목록입니다. 필요하면 직접 고친 뒤 승인하세요(한 줄에
@@ -684,7 +739,7 @@ export function AiTaskPanel({
         </div>
       )}
 
-      {executeTask?.phase === "awaiting_test_approval" && (
+      {executeTask?.phase === "awaiting_test_approval" && !executeTask.autoRun && (
         <div className="tf-cdAiGate">
           <p className="tf-cdAiNote">확인했으면 실행할 테스트를 고르세요.</p>
 
@@ -832,7 +887,7 @@ export function AiTaskPanel({
         </div>
       )}
 
-      {executeTask?.phase === "awaiting_commit_approval" && (
+      {executeTask?.phase === "awaiting_commit_approval" && !executeTask.autoRun && (
         <div className="tf-cdAiGate">
           <p className="tf-cdAiNote">
             변경 사항을 git에 커밋할까요? 아래 메시지를 확인하거나 직접 고친 뒤 승인하세요.
@@ -858,7 +913,7 @@ export function AiTaskPanel({
         </div>
       )}
 
-      {executeTask?.phase === "awaiting_push_approval" && (
+      {executeTask?.phase === "awaiting_push_approval" && !executeTask.autoRun && (
         <div className="tf-cdAiGate">
           <p className="tf-cdAiNote">
             방금 커밋한 내용을 원격(origin)으로 push할까요? 승인하면 현재 브랜치를 push합니다.

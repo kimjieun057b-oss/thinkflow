@@ -1,4 +1,4 @@
-export type TaskKind = "plan" | "execute" | "import_cards";
+export type TaskKind = "plan" | "execute" | "import_cards" | "retrospect";
 export type TaskStatus = "running" | "success" | "failed" | "cancelled";
 
 /**
@@ -50,6 +50,13 @@ export interface Task {
   commitMessage: string | null;
   /** Gate 5(push 승인)에서 실제로 push했는지. 건너뛰었거나 아직 미도달이면 false. */
   pushed: boolean;
+  /**
+   * Gate 1 승인 시 "완전 자동 진행"을 선택했는지. true면 서버가 각 Gate 전환 직후 사람의
+   * 버튼 클릭 없이 다음 단계로 스스로 체이닝한다(auto-pipeline.ts). 테스트 실패 시에만
+   * awaiting_result_approval에서 멈추고 기존 재시도/중단/수동반영 UI로 넘어간다.
+   * 재시도로 새로 생기는 execute Task에도 그대로 전파된다.
+   */
+  autoRun: boolean;
 }
 
 /**

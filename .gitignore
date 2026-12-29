@@ -42,13 +42,14 @@ next-env.d.ts
 
 # claude
 /.impeccable
+/.claude/settings.local.json
+/.claude/reports/
 
 # local-only (구버전 참고용, public GitHub 저장소에 올리지 않음)
 /.claude/rules/legacy
 
 # ThinkFlow 자체를 ThinkFlow로 추적하는 프로젝트의 로컬 경로가 이 저장소를 가리키면서
-# 루트에 생기는 앱 데이터 — 소스코드가 아니라 로컬 상태라 커밋하지 않는다.
-/cards.json
-/connections.json
-/project.json
+# 루트에 생기는 앱 데이터. project.json/cards.json/connections.json/docs는 여러 컴퓨터 간
+# 기획 데이터 동기화를 위해 git으로 추적한다(2026-12-29, git 기반 동기화로 전환). 실행
+# 로그(.thinkflow/, tasks.json)는 기기별 상태일 뿐이라 계속 추적하지 않는다.
 /.thinkflow/

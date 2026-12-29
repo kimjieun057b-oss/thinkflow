@@ -48,6 +48,35 @@ export async function commitFiles(
   await execFileAsync("git", ["commit", "-m", message], { cwd: rootPath });
 }
 
+const CARD_PLANNING_FILES = new Set(["project.json", "cards.json", "connections.json"]);
+
+/**
+ * Gate 4 커밋 대상 파일을 계산한다: 승인된 코드 범위(allowedPaths) + 그 작업으로 방금
+ * 바뀐 기획 데이터(카드 상태/Todo 등) 파일. 수동 Gate 4 승인과 자동 진행 커밋이 공유한다.
+ */
+export async function resolveCardCommitFiles(
+  rootPath: string,
+  allowedPaths: string[] | null,
+): Promise<string[]> {
+  const status = await checkGitStatus(rootPath);
+  if (!allowedPaths || allowedPaths.length === 0) {
+    return status.changedFiles;
+  }
+  const planningChanges = status.changedFiles.filter((f) => CARD_PLANNING_FILES.has(f));
+  return Array.from(new Set([...allowedPaths, ...planningChanges]));
+}
+
+/** 자동화 Task와 무관하게, "기획 동기화" 버튼에서 커밋 대상으로 볼 파일인지 판단한다. */
+export function isPlanningPath(file: string): boolean {
+  return (
+    file === "project.json" ||
+    file === "cards.json" ||
+    file === "connections.json" ||
+    file === "docs" ||
+    file.startsWith("docs/")
+  );
+}
+
 /** Gate 4에서 커밋한 뒤, push 승인(Gate 5)을 물어볼지 판단하는 데 쓴다 — 원격이 없으면 push할 수 없다. */
 export async function hasRemote(rootPath: string, name = "origin"): Promise<boolean> {
   try {

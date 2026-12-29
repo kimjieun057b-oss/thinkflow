@@ -24,6 +24,7 @@ function normalizeTask(task: Partial<Task>): Task {
     testResult: task.testResult ?? null,
     commitMessage: task.commitMessage ?? null,
     pushed: task.pushed ?? false,
+    autoRun: task.autoRun ?? false,
   } as Task;
 }
 
@@ -47,7 +48,13 @@ async function writeTasks(rootPath: string, tasks: Task[]): Promise<void> {
 
 export async function createTask(
   projectId: string,
-  input: { cardId: string | null; kind: TaskKind; prompt: string; allowedPaths?: string[] | null },
+  input: {
+    cardId: string | null;
+    kind: TaskKind;
+    prompt: string;
+    allowedPaths?: string[] | null;
+    autoRun?: boolean;
+  },
 ): Promise<Task | null> {
   const entry = await getRegistryEntry(projectId);
   if (!entry) return null;
@@ -71,6 +78,7 @@ export async function createTask(
     testResult: null,
     commitMessage: null,
     pushed: false,
+    autoRun: input.autoRun ?? false,
   };
 
   const tasks = await readTasks(entry.rootPath);

@@ -23,7 +23,7 @@ interface RunCommandResult {
  * 프로젝트 소유자가 미리 등록해둔(allowlist) 명령 1개만 실행한다 — 임의 셸 명령을 받지 않는다
  * (local-bridge-security.md "명령 실행 제한"). 타임아웃이 지나면 강제 종료한다.
  */
-function runCommand(rootPath: string, command: string, timeoutMs: number): Promise<RunCommandResult> {
+export function runCommand(rootPath: string, command: string, timeoutMs: number): Promise<RunCommandResult> {
   return new Promise((resolve) => {
     const child = spawn(command, {
       cwd: rootPath,
@@ -68,6 +68,8 @@ export async function runProjectTestTask(
   projectId: string,
   taskId: string,
   testCommand: TestCommand,
+  /** 자동 진행(autoRun) 파이프라인이 테스트 완료 직후 다음 Gate로 체이닝하기 위한 훅. */
+  onSettled?: (task: Task) => void | Promise<void>,
 ): Promise<Task | null> {
   const rootPath = await getProjectRootPath(projectId);
   if (!rootPath) return null;
@@ -79,11 +81,14 @@ export async function runProjectTestTask(
   // 뒤에 테스트를 돌린다 — 수정 중인 파일을 테스트가 섞어서 읽는 것을 막는다.
   void enqueueProjectTask(rootPath, async () => {
     const result = await runCommand(rootPath, testCommand.command, testCommand.timeoutMs);
-    await completeTesting(projectId, taskId, {
+    const completed = await completeTesting(projectId, taskId, {
       exitCode: result.exitCode ?? -1,
       stdout: result.stdout,
       stderr: result.stderr,
     });
+    if (completed && onSettled) {
+      await onSettled(completed);
+    }
   });
 
   return started;

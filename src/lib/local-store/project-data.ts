@@ -591,7 +591,13 @@ export async function updateCard(
   patch: Partial<
     Pick<
       Card,
-      "title" | "description" | "completionCriteria" | "status" | "position" | "retrospective"
+      | "title"
+      | "description"
+      | "completionCriteria"
+      | "status"
+      | "position"
+      | "retrospective"
+      | "todos"
     >
   >,
 ): Promise<Card | null> {
