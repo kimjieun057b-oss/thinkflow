@@ -82,3 +82,9 @@ export function resolveClaudeMdFile(rootPath: string): string {
 export function resolveTasksFile(rootPath: string): string {
   return path.join(resolveThinkflowDir(rootPath), "logs", "tasks.json");
 }
+
+// 전역 챗봇 패널의 로그/인용 기록 — Task(tasks.json)와는 별도 저장소다. 자동화가 만드는
+// Task 이벤트는 여기 복제하지 않고 화면에서 getAllTasks 결과와 합쳐서 보여준다(원본 중복 방지).
+export function resolveChatFile(rootPath: string): string {
+  return path.join(resolveThinkflowDir(rootPath), "logs", "chat.json");
+}

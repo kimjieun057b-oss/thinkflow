@@ -1,0 +1,422 @@
+.tf-chatWidget {
+  /* 이 위젯은 createPortal로 document.body 바로 아래에 렌더링되어 .tf-shell 밖에 있으므로
+     app-shell.css의 .tf-shell 스코프 변수(--tf-*)를 상속받지 못한다 — 실제 토큰 값을 그대로
+     복제해 여기서 다시 선언한다 (globals.css :root의 --color-* 시맨틱 토큰은 전역이라 바로 쓴다). */
+  --tf-bg: #f6f6fb;
+  --tf-white: #ffffff;
+  --tf-ink: #272538;
+  --tf-muted: #8d8da6;
+  --tf-line: #e7e6f3;
+  --tf-lav: #6f61c9;
+  --tf-lav-soft: #efecfb;
+  --tf-lav-ink: #5b4fa0;
+
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+/* 채널톡류 런처 버튼 */
+.tf-chatFab {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--tf-lav);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(111, 97, 201, 0.35);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.tf-chatFab:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 28px rgba(111, 97, 201, 0.45);
+}
+.tf-chatDot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--color-warning);
+  border: 2px solid #fff;
+}
+
+/* 플로팅 패널 */
+.tf-chatPanel {
+  width: 380px;
+  max-width: calc(100vw - 32px);
+  height: 70vh;
+  max-height: 600px;
+  background: var(--tf-white);
+  border-radius: 16px;
+  box-shadow: 0 16px 48px rgba(20, 20, 40, 0.22);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: tf-chatPanelIn 0.16s ease-out;
+}
+@keyframes tf-chatPanelIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.tf-chatHead {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 14px;
+  background: var(--tf-lav);
+  color: #fff;
+}
+.tf-chatHeadAvatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.tf-chatHeadText {
+  flex: 1;
+  min-width: 0;
+}
+.tf-chatHeadTitle {
+  font-size: 13px;
+  font-weight: 800;
+}
+.tf-chatHeadSub {
+  font-size: 11px;
+  opacity: 0.85;
+}
+.tf-chatCloseBtn {
+  border: 0;
+  background: transparent;
+  color: #fff;
+  opacity: 0.85;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+.tf-chatCloseBtn:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.tf-chatList {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 12px;
+  background: var(--tf-bg);
+}
+.tf-chatNote {
+  font-size: 12px;
+  color: var(--tf-muted);
+  padding: 4px 4px;
+  text-align: center;
+}
+.tf-chatError {
+  font-size: 12px;
+  color: #c0394a;
+  padding: 4px 4px;
+}
+
+/* 말풍선 행: 들어오는 메시지는 아바타 + 왼쪽, 내가 남긴 메모/인용은 오른쪽 */
+.tf-chatRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+.tf-chatRowIn {
+  justify-content: flex-start;
+}
+.tf-chatRowOut {
+  justify-content: flex-end;
+}
+.tf-chatAvatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--tf-lav);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.tf-chatBubble {
+  max-width: 78%;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.tf-chatTime {
+  display: block;
+  margin-top: 4px;
+  font-size: 10px;
+  color: #a6a6ba;
+}
+.tf-chatBubbleNote .tf-chatTime,
+.tf-chatBubbleCitation .tf-chatTime {
+  color: rgba(255, 255, 255, 0.75);
+}
+
+/* 자동화 진행 로그 — 왼쪽, 말풍선 꼬리는 왼쪽 위 */
+.tf-chatBubbleTask {
+  background: var(--tf-white);
+  border-radius: 4px 14px 14px 14px;
+  border: 1px solid var(--tf-line);
+  box-shadow: 0 1px 2px rgba(20, 20, 40, 0.04);
+}
+.tf-chatBubblePending {
+  border-color: var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 10%, white);
+}
+.tf-chatTaskHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 0 0 4px;
+  cursor: pointer;
+  color: #a6a6ba;
+}
+.tf-chatTaskHead:hover {
+  color: #6d6d82;
+}
+.tf-chatTaskKind {
+  font-weight: 800;
+  color: var(--tf-ink);
+}
+.tf-chatTaskPhase {
+  color: var(--tf-muted);
+  font-size: 10px;
+}
+.tf-chatTaskCardRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 17px;
+  flex-wrap: wrap;
+}
+.tf-chatCardLink {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--tf-lav-ink);
+  font-weight: 700;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+.tf-chatCardLink:hover {
+  text-decoration: underline;
+}
+.tf-chatCardLinkMuted {
+  color: var(--tf-muted);
+  font-weight: 400;
+  font-size: 12px;
+}
+.tf-chatPendingBadge {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 18%, white);
+  border-radius: 999px;
+  padding: 1px 7px;
+}
+.tf-chatApproveBtn {
+  font-size: 10px;
+  padding: 2px 8px;
+  height: auto;
+}
+.tf-chatTaskDetail {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--tf-line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tf-chatResult {
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #4a4a5c;
+}
+.tf-chatDiff {
+  max-height: 160px;
+  overflow: auto;
+  border-radius: 7px;
+  background: var(--tf-bg);
+  padding: 7px 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+  color: #4a4a5c;
+}
+.tf-chatDiffError {
+  color: #9a3a44;
+}
+
+/* 사람이 남긴 메모/인용 — 오른쪽, 꼬리는 오른쪽 아래, 강조색 */
+.tf-chatBubbleNote,
+.tf-chatBubbleCitation {
+  background: var(--tf-lav);
+  color: #fff;
+  border-radius: 14px 4px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tf-chatNoteText {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.tf-chatCiteHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  opacity: 0.9;
+}
+.tf-chatCiteHead .tf-chatCardLink {
+  color: #fff;
+  text-decoration: underline;
+}
+.tf-chatCiteBody {
+  margin: 0;
+  padding: 4px 0 4px 9px;
+  border-left: 3px solid rgba(255, 255, 255, 0.6);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.tf-chatCiteProgress {
+  margin-top: 4px;
+  font-size: 10px;
+  opacity: 0.85;
+}
+
+/* 하단 입력 영역 */
+.tf-chatCompose {
+  flex-shrink: 0;
+  border-top: 1px solid var(--tf-line);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--tf-white);
+}
+.tf-chatCiteChip {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--tf-lav-ink);
+  background: var(--tf-lav-soft);
+  border-radius: 999px;
+  padding: 3px 8px;
+}
+.tf-chatCiteChip button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  color: inherit;
+  padding: 0;
+}
+.tf-chatComposeRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+/* 다이어그램에서 선택한 카드를 인용할지 토글하는 버튼 — select 대신 캔버스 선택을 그대로 쓴다 */
+.tf-chatCiteToggle {
+  flex-shrink: 0;
+  max-width: 108px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  border: 1px solid var(--tf-line);
+  border-radius: 999px;
+  padding: 7px 10px;
+  background: var(--tf-white);
+  color: var(--tf-muted);
+  cursor: pointer;
+}
+.tf-chatCiteToggle span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tf-chatCiteToggleOn {
+  border-color: var(--tf-lav);
+  background: var(--tf-lav-soft);
+  color: var(--tf-lav-ink);
+}
+.tf-chatCiteHint {
+  flex-shrink: 0;
+  max-width: 108px;
+  font-size: 10px;
+  color: var(--tf-muted);
+  padding: 7px 2px;
+}
+.tf-chatTextarea {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  border: 1px solid var(--tf-line);
+  border-radius: 14px;
+  padding: 8px 12px;
+  min-height: 36px;
+  max-height: 100px;
+  resize: none;
+  font-family: inherit;
+}
+.tf-chatSendBtn {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--tf-lav);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.tf-chatSendBtn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

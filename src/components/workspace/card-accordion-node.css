@@ -1,0 +1,11 @@
+.tf-cardAccordionWrap {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--tf-white);
+  border: 1.7px solid var(--tf-lav);
+  border-radius: 11px;
+  box-shadow: 0 8px 24px rgba(111, 97, 201, 0.14);
+  overflow: hidden;
+  cursor: default;
+}

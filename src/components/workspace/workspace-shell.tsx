@@ -8,7 +8,6 @@ import {
   DownloadIcon,
   FileUpIcon,
   Loader2Icon,
-  NetworkIcon,
   PlusIcon,
   TriangleAlertIcon,
   Trash2Icon,
@@ -16,14 +15,13 @@ import {
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/shell/app-shell";
-import { computeHierarchicalLayout } from "@/lib/layout/hierarchical-layout";
-import { CardDetailPanel } from "./card-detail-panel";
+import type { CardPatch } from "./card-detail-panel";
 import { ClearAllCardsDialog } from "./clear-all-cards-dialog";
 import { CreateCardDialog } from "./create-card-dialog";
 import { DesignExplorer } from "./design-explorer";
 import { ImportDocDialog, type ImportDocStatus } from "./import-doc-dialog";
 import { ProjectCanvas, type FocusRequest } from "./project-canvas";
-import { ProjectTaskLogButton } from "./project-task-log-button";
+import { ProjectChatPanel } from "./project-chat-panel";
 import type { Card, CardConnection, ProjectMeta } from "@/types/project";
 
 async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
@@ -37,13 +35,6 @@ async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
   }
   return data as T;
 }
-
-type CardPatch = Partial<
-  Pick<
-    Card,
-    "title" | "description" | "status" | "completionCriteria" | "retrospective" | "position"
-  >
->;
 
 export function WorkspaceShell({
   project,
@@ -208,35 +199,6 @@ export function WorkspaceShell({
     [project.id, replaceCard],
   );
 
-  const handleMoveCard = useCallback(
-    (cardId: string, position: { x: number; y: number }) => {
-      setCards((prev) => prev.map((card) => (card.id === cardId ? { ...card, position } : card)));
-      void handleUpdateCard(cardId, { position });
-    },
-    [handleUpdateCard],
-  );
-
-  const handleAutoLayout = useCallback(async () => {
-    const layout = computeHierarchicalLayout(cards, connections);
-    const positions = cards
-      .map((card) => ({ cardId: card.id, position: layout[card.id] }))
-      .filter((entry): entry is { cardId: string; position: { x: number; y: number } } =>
-        Boolean(entry.position),
-      );
-    if (positions.length === 0) return;
-
-    try {
-      const { cards: updated } = await requestJson<{ cards: Card[] }>(
-        `/api/bridge/projects/${project.id}/cards/positions`,
-        { method: "PATCH", body: JSON.stringify({ positions }) },
-      );
-      const updatedById = new Map(updated.map((card) => [card.id, card]));
-      setCards((prev) => prev.map((card) => updatedById.get(card.id) ?? card));
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "자동 정렬에 실패했습니다.");
-    }
-  }, [cards, connections, project.id]);
-
   const handleImportCards = useCallback((imported: Card[], importedConnections: CardConnection[]) => {
     // 같은 결과가 실수로 두 번 반영되는 경우(응답이 늦게 두 번 오는 등)를 대비해 id 기준으로
     // 걸러낸다 — 이미 들어있는 id는 다시 추가하지 않는다(React key 중복/카드 중복 방지).
@@ -298,11 +260,6 @@ export function WorkspaceShell({
       title={`${project.name} 설계`}
       topbarAction={
         <div className="flex items-center gap-2">
-          <ProjectTaskLogButton projectId={project.id} cards={cards} onSelectCard={handleFocusCard} />
-          <button type="button" className="tf-btn" onClick={() => void handleAutoLayout()}>
-            <NetworkIcon className="size-3.5" />
-            자동 정렬
-          </button>
           <button
             type="button"
             className="tf-btn"
@@ -379,18 +336,25 @@ export function WorkspaceShell({
           </div>
           <div className="tf-canvasFlow">
             <ProjectCanvas
+              projectId={project.id}
               cards={cards}
               connections={connections}
               selectedCardId={selectedCardId}
               onSelectCard={setSelectedCardId}
-              onMoveCard={handleMoveCard}
               onConnectCards={handleConnectCards}
               onDeleteConnection={handleDeleteConnection}
               focusRequest={focusRequest}
+              projectDoneCount={doneCount}
+              projectCardCount={cards.length}
+              onUpdateCard={handleUpdateCard}
+              onDeleteCard={handleDeleteCard}
+              onAddTodo={handleAddTodo}
+              onToggleTodo={handleToggleTodo}
+              onDeleteTodo={handleDeleteTodo}
             />
           </div>
           <div className="tf-centerFooter">
-            <span>카드를 클릭해 우측에서 상세 정보를 확인하세요.</span>
+            <span>카드를 클릭하면 바로 아래에 상세 정보가 펼쳐집니다.</span>
             <div className="tf-legend">
               <span>
                 <i className="tf-legendDot" />
@@ -399,23 +363,6 @@ export function WorkspaceShell({
             </div>
           </div>
         </section>
-
-        <aside className="tf-right">
-          <div className="tf-rightHead">카드 상세</div>
-          <CardDetailPanel
-            projectId={project.id}
-            card={selectedCard}
-            projectDoneCount={doneCount}
-            projectCardCount={cards.length}
-            onUpdateCard={(patch) => selectedCard && handleUpdateCard(selectedCard.id, patch)}
-            onDeleteCard={() => selectedCard && handleDeleteCard(selectedCard.id)}
-            onAddTodo={(title) => selectedCard && handleAddTodo(selectedCard.id, title)}
-            onToggleTodo={(todoId, done) =>
-              selectedCard && handleToggleTodo(selectedCard.id, todoId, done)
-            }
-            onDeleteTodo={(todoId) => selectedCard && handleDeleteTodo(selectedCard.id, todoId)}
-          />
-        </aside>
       </section>
 
       <CreateCardDialog open={createOpen} onOpenChange={setCreateOpen} onCreate={handleCreateCard} />
@@ -435,6 +382,12 @@ export function WorkspaceShell({
         onOpenChange={setClearAllOpen}
         cardCount={cards.length}
         onConfirm={handleClearAllCards}
+      />
+      <ProjectChatPanel
+        projectId={project.id}
+        cards={cards}
+        selectedCard={selectedCard}
+        onSelectCard={handleFocusCard}
       />
     </AppShell>
   );

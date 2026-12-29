@@ -9,7 +9,7 @@ import type { Card, CardStatus, TodoItem } from "@/types/project";
 import { AiTaskPanel } from "./ai-task-panel";
 import "./card-detail-panel.css";
 
-type CardPatch = Partial<
+export type CardPatch = Partial<
   Pick<Card, "title" | "description" | "status" | "completionCriteria" | "retrospective">
 >;
 
@@ -41,7 +41,7 @@ export function CardDetailPanel({
   const [docsOpen, setDocsOpen] = useState(false);
   const [openDocPath, setOpenDocPath] = useState<string | null>(null);
   const [docContents, setDocContents] = useState<
-    Record<string, { text: string; truncated: boolean } | "loading" | "error">
+    Record<string, { text: string; truncated: boolean } | "loading" | { error: string }>
   >({});
 
   if (!card) {
@@ -85,10 +85,12 @@ export function CardDetailPanel({
 
     setDocContents((prev) => ({ ...prev, [docPath]: "loading" }));
     fetch(`/api/bridge/projects/${projectId}/docs/content?path=${encodeURIComponent(docPath)}`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (!data || data.error) {
-          setDocContents((prev) => ({ ...prev, [docPath]: "error" }));
+      .then(async (res) => ({ ok: res.ok, data: await res.json().catch(() => null) }))
+      .then(({ ok, data }) => {
+        if (!ok || !data || data.error) {
+          const message =
+            data && typeof data.error === "string" ? data.error : "문서를 불러오지 못했습니다.";
+          setDocContents((prev) => ({ ...prev, [docPath]: { error: message } }));
           return;
         }
         setDocContents((prev) => ({
@@ -96,7 +98,12 @@ export function CardDetailPanel({
           [docPath]: { text: data.text, truncated: Boolean(data.truncated) },
         }));
       })
-      .catch(() => setDocContents((prev) => ({ ...prev, [docPath]: "error" })));
+      .catch(() =>
+        setDocContents((prev) => ({
+          ...prev,
+          [docPath]: { error: "네트워크 오류로 문서를 불러오지 못했습니다." },
+        })),
+      );
   }
 
   return (
@@ -296,10 +303,10 @@ export function CardDetailPanel({
                     {isOpen && (
                       <div className="tf-cdDocPreview">
                         {content === "loading" && "불러오는 중..."}
-                        {content === "error" && (
-                          <span className="tf-cdAiDiffError">문서를 불러오지 못했습니다.</span>
+                        {content && typeof content === "object" && "error" in content && (
+                          <span className="tf-cdAiDiffError">{content.error}</span>
                         )}
-                        {content && content !== "loading" && content !== "error" && (
+                        {content && typeof content === "object" && "text" in content && (
                           <>
                             {content.text}
                             {content.truncated && (

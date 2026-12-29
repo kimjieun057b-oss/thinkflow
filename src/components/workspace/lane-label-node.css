@@ -1,0 +1,28 @@
+.tf-laneLabel {
+  width: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-right: 1px dashed var(--tf-line);
+  pointer-events: none;
+}
+.tf-laneLabel span {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  color: #a6a6ba;
+}
+.tf-laneLabel-not_started span {
+  color: var(--color-pending);
+}
+.tf-laneLabel-in_progress span {
+  color: var(--color-info);
+}
+.tf-laneLabel-done span {
+  color: var(--color-success);
+}
+.tf-laneLabel-blocked span {
+  color: var(--color-warning);
+}

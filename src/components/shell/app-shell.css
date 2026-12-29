@@ -236,7 +236,7 @@
 .tf-workspace-project {
   min-height: 0;
   display: grid;
-  grid-template-columns: 220px minmax(440px, 1fr) 320px;
+  grid-template-columns: 220px minmax(440px, 1fr);
   grid-template-rows: minmax(0, 1fr);
 }
 
@@ -527,29 +527,9 @@
   background: var(--tf-sky);
 }
 
-/* Right panel (generic container — content is the existing card detail panel) */
-.tf-right {
-  background: var(--tf-white);
-  border-left: 1px solid var(--tf-line);
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.tf-rightHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 13px 16px;
-  border-bottom: 1px solid var(--tf-line);
-  font-size: 12px;
-  font-weight: 800;
-  flex-shrink: 0;
-}
-
 @media (max-width: 1150px) {
   .tf-workspace-project {
-    grid-template-columns: 195px minmax(420px, 1fr) 280px;
+    grid-template-columns: 195px minmax(420px, 1fr);
   }
 }
 
@@ -573,9 +553,6 @@
   }
   .tf-workspace-project {
     grid-template-columns: 175px minmax(400px, 1fr);
-  }
-  .tf-right {
-    display: none;
   }
 }
 
